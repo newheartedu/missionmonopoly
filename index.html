@@ -1,0 +1,1889 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getAuth, 
+  signInAnonymously, 
+  signInWithCustomToken,
+  onAuthStateChanged, 
+  signOut,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword
+} from 'firebase/auth';
+import { 
+  getFirestore, 
+  doc, 
+  setDoc, 
+  collection, 
+  onSnapshot, 
+  increment,
+  getDoc,
+  arrayUnion
+} from 'firebase/firestore';
+import { 
+  User, Trophy, Backpack, Map as MapIcon, LogOut, Coins, Star, Dices, Info, 
+  Rocket, Zap, CheckCircle2, AlertCircle, HelpCircle, Keyboard, Globe, 
+  Timer, BookOpen, Heart, Gamepad2, LayoutGrid, MousePointer2, Gift, X, Crosshair,
+  Eraser, Share2, Download
+} from 'lucide-react';
+
+// --- Firebase 初始化 ---
+const firebaseConfig = {
+  apiKey: "AIzaSyADm99cX9xi1k4kFZ85ZlKpltBXo3LM-kA",
+  authDomain: "mission-fc166.firebaseapp.com",
+  projectId: "mission-fc166",
+  storageBucket: "mission-fc166.firebasestorage.app",
+  messagingSenderId: "482451604522",
+  appId: "1:482451604522:web:d7829a53dbac277ed2ef53"
+};
+
+const isConfigValid = true;
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'pjbc-missionary-100-vFinal-v3';
+
+// --- 常數定義 ---
+const LEVEL_NAMES = [
+  { lv: 50, name: '宣教使徒' }, { lv: 30, name: '宣教使者' }, { lv: 20, name: '宣教英雄' }, { lv: 10, name: '宣教勇士' }, { lv: 5, name: '宣教學徒' }, { lv: 1, name: '宣教新手' }
+];
+
+const getLevelName = (lv) => { 
+  for (const ln of LEVEL_NAMES) if (lv >= ln.lv) return ln.name; 
+  return '宣教新手'; 
+};
+
+// --- 自動產生動物頭像函式 ---
+const getAnimalAvatar = (uid) => {
+  if (!uid) return '';
+  const animals = ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐧','🐦','🐤','🦆','🦉','🦇','🐺','🐗','🐴','🦄','🐝','🐛','🦋','🐌','🐞','🐢','🐍','🐙','🦑','🦀','🐡','🐠','🐟','🐬','🐳','🦈','🐊','🐅','豹','🦓','🦍','🐘','🦛','🦏','🐪','🦒','🦘','🐃','🐂','🐎','🐖','🐏','🐑','🦙','🐐','🦌','🐕','🐩','🐈','🐓','🦃','🦚','🦜','🦢','🦩','🐇','🦝','🦨','🦡','🦦','🦥','🐁','🐿','🦔'];
+  let hash = 0;
+  for (let i = 0; i < uid.length; i++) {
+    hash = uid.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % animals.length;
+  const emoji = animals[index];
+  return "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" font-size="70">${emoji}</text></svg>`);
+};
+
+// --- 100 個真實國家與專屬任務數據庫 ---
+const COUNTRIES_DB = [
+  { n: "台灣", f: "🇹🇼", fact: "19世紀馬雅各與馬偕開啟現代醫療與教育宣教。", m: { q: "馬偕建立的第一所西式大學是？", o: ["真理大學", "淡江大學", "長老教會大學", "理學堂大書院"], a: 3 } },
+  { n: "日本", f: "🇯🇵", fact: "1549年沙勿略進入。目前基督徒僅約1%，是極大的福音硬土。", m: { q: "耶穌的日文稱呼是？", o: ["Iesu", "Kami", "Hito", "Sora"], a: 0 } },
+  { n: "韓國", f: "🇰🇷", fact: "1907年平壤大復興改變歷史，現今向全球差派大量宣教士。", m: { q: "韓國著名的平壤大復興發生於？", o: ["1900", "1907", "1950", "2000"], a: 1 } },
+  { n: "中國", f: "🇨🇳", fact: "戴德生創立內地會，強調文化認同宣教，將福音傳入內地。", m: { q: "內地會創辦人是？", o: ["馬禮遜", "戴德生", "利瑪竇", "湯若望"], a: 1 } },
+  { n: "泰國", f: "🇹🇭", fact: "佛教文化深植，宣教士需以耐心建立長期的社區關係。", m: { q: "泰國最盛行的宗教是？", o: ["基督教", "佛教", "伊斯蘭教", "印度教"], a: 1 } },
+  { n: "菲律賓", f: "🇵🇭", fact: "亞洲唯一的基督信仰國家，是東南亞福音差派的基地。", m: { q: "菲律賓信仰比例最高的是？", o: ["天主教", "更正教", "伊斯蘭教", "佛教"], a: 0 } },
+  { n: "越南", f: "🇻🇳", fact: "福音在少數民族中迅速擴展，需為宗教自由環境代禱。", m: { q: "在越南宣教，我們最需要祈求的是？", o: ["金錢", "宗教自由", "天氣", "交通"], a: 1 } },
+  { n: "印尼", f: "🇮🇩", fact: "世界穆斯林人口最多的國家，但也經歷顯著的復興浪潮。", m: { q: "印尼是全球哪種宗教人口最多？", o: ["基督教", "佛教", "伊斯蘭教", "錫克教"], a: 2 } },
+  { n: "馬來西亞", f: "🇲🇾", fact: "多元族群交會，透過服務與教育與當地民眾建立關係。", m: { q: "宣教士在此常透過什麼建立友誼？", o: ["吵架", "服務與教育", "金錢", "隱藏"], a: 1 } },
+  { n: "新加坡", f: "🇸🇬", fact: "被稱為「亞洲的安提阿」，扮演資源轉運與訓練的重要角色。", m: { q: "新加坡被稱為什麼？", o: ["亞洲羅馬", "亞洲安提阿", "亞洲以弗所", "耶路撒冷"], a: 1 } },
+  { n: "柬埔寨", f: "🇰🇭", fact: "歷史傷痕待撫平，兒童教育與心靈重建是宣教重點。", m: { q: "柬埔寨曾發生重大歷史悲劇是？", o: ["地震", "紅色高棉屠殺", "海嘯", "火山"], a: 1 } },
+  { n: "寮國", f: "🇱🇦", fact: "傳統佛教文化強盛，需透過商務宣教模式進入。", m: { q: "受限地區常用什麼模式？", o: ["商務宣教", "公開佈道", "非法進入", "大聲宣告"], a: 0 } },
+  { n: "緬甸", f: "🇲🇲", fact: "耶德遜在此宣教並完成緬文聖經翻譯，影響極大。", m: { q: "緬甸宣教先驅是？", o: ["馬丁路德", "耶德遜", "利瑪竇", "威廉克里"], a: 1 } },
+  { n: "印度", f: "🇮🇳", fact: "威廉克里推動現代宣教運動，翻譯多種方言聖經。", m: { q: "威廉克里被譽為？", o: ["信心使徒", "現代宣教之父", "中國先驅", "孤兒之父"], a: 1 } },
+  { n: "尼泊爾", f: "🇳🇵", fact: "喜馬拉雅山下的福音門戶，近年教會增長顯著。", m: { q: "尼泊爾著名的地理標誌？", o: ["尼羅河", "喜馬拉雅山", "恆河", "長江"], a: 1 } },
+  { n: "斯里蘭卡", f: "🇱🇰", fact: "印度洋上的明珠，宣教士在此推動教育與福利工作。", m: { q: "宣教的核心動力來自？", o: ["名聲", "耶穌的愛", "金錢", "權力"], a: 1 } },
+  { n: "馬爾地夫", f: "🇲🇻", fact: "為在眾多小島間穿梭、默默撒種的宣教同工代禱。", m: { q: "福音大能要救？", o: ["所有人", "相信的人", "沒病的人", "聰明人"], a: 1 } },
+  { n: "蒙古", f: "🇲🇳", fact: "廣大草原上的福音火種，青年復興事工正蓬勃發展。", m: { q: "主與我們常在直到？", o: ["世界的末了", "明天", "吃飽", "下雨"], a: 0 } },
+  { n: "不丹", f: "🇧🇹", fact: "最後的喜馬拉雅王國，福音正緩慢而穩定地扎根。", m: { q: "聖經說神就是？", o: ["光與愛", "憤怒", "影子", "樹木"], a: 0 } },
+  { n: "巴基斯坦", f: "🇵🇰", fact: "信仰環境艱辛，宣教士透過醫療與社福關懷當地。", m: { q: "耶穌說你們是世上的？", o: ["鹽和光", "金子", "糖", "水"], a: 0 } },
+  { n: "以色列", f: "🇮🇱", fact: "耶穌在地上的家鄉，彌賽亞信徒群體正在興起。", m: { q: "耶穌在世時住在哪個地區？", o: ["加利利", "羅馬", "雅典", "開羅"], a: 0 } },
+  { n: "約旦", f: "🇯🇴", fact: "中東的安全避風港，有大量難民福音事工展開。", m: { q: "約旦目前的宣教重點對象？", o: ["貴族", "難民", "觀光客", "商人"], a: 1 } },
+  { n: "土耳其", f: "🇹🇷", fact: "啟示錄七教會所在地，是基督徒需重點代禱的地區。", m: { q: "七教會位於現今哪個國家？", o: ["希臘", "埃及", "土耳其", "義大利"], a: 2 } },
+  { n: "沙烏地", f: "🇸🇦", fact: "嚴格環境下，數位媒體宣教正成為傳播真理的橋樑。", m: { q: "我們應以什麼樣的心讚美神？", o: ["虛假", "心靈和誠實", "隨便", "生氣"], a: 1 } },
+  { n: "阿聯酋", f: "🇦🇪", fact: "國際化都市聚集各國勞工，是接觸各民族的絕佳地點。", m: { q: "宣教士像？", o: ["獵人", "撒種的人", "演員", "收稅的"], a: 1 } },
+  { n: "卡達", f: "🇶🇦", fact: "為在當地工作的外籍基督徒移工的安全與見證禱告。", m: { q: "大使命要傳到？", o: ["地極", "家門口", "只有亞洲", "夢裡"], a: 0 } },
+  { n: "阿曼", f: "🇴🇲", fact: "透過醫療與教育建立信任，展現基督的愛與謙卑。", m: { q: "福音指的是？", o: ["好消息", "警告", "法律", "傳統"], a: 0 } },
+  { n: "科威特", f: "🇰🇼", fact: "求主為科威特的青年一代開門，讓他們遇見福音。", m: { q: "誰是教會的元首？", o: ["牧師", "基督", "政府", "富人"], a: 1 } },
+  { n: "巴林", f: "🇧🇭", fact: "波斯灣上的小島，是該區域宗教對話相對開放之地。", m: { q: "主耶穌說我是道路、真理和？", o: ["成功", "生命", "美食", "財富"], a: 1 } },
+  { n: "黎巴嫩", f: "🇱🇧", fact: "歷史悠久的基督徒社群，現正面臨巨大的挑戰。", m: { q: "黎巴嫩著名的植物是？", o: ["香柏木", "橄欖樹", "葡萄", "無花果"], a: 0 } },
+  { n: "哈薩克", f: "🇰🇿", fact: "中亞的大門，宣教士在此致力於門徒訓練與植堂。", m: { q: "宣教的核心使命是？", o: ["旅遊", "使萬民作門徒", "學外語", "蓋大樓"], a: 1 } },
+  { n: "烏茲別克", f: "🇺🇿", fact: "絲路重鎮，為當地信徒在壓力下的信心增長代禱。", m: { q: "報福音的人腳蹤何等？", o: ["美", "臭", "快", "慢"], a: 0 } },
+  { n: "吉爾吉斯", f: "🇰🇬", fact: "高山之國，福音正在遊牧部落中傳開。", m: { q: "我們要保守心勝過？", o: ["金錢", "一切", "衣服", "食物"], a: 1 } },
+  { n: "塔吉克", f: "🇹🇯", fact: "為這片土地上的青少年能聽聞平安福音禱告。", m: { q: "主賜的平安是？", o: ["出人意外的", "假的", "買來的", "脆弱的"], a: 0 } },
+  { n: "土庫曼", f: "🇹🇲", fact: "環境極為封閉，祈求福音透過各種管道滲透進入。", m: { q: "在神凡事都？", o: ["不能", "可能", "很累", "想哭"], a: 1 } },
+  { n: "阿富汗", f: "🇦🇫", fact: "為在苦難中的百姓與勇敢的祕密門徒守望代禱。", m: { q: "主要我們愛誰？", o: ["鄰舍與仇敵", "只有朋友", "只有家人", "名聲"], a: 0 } },
+  { n: "伊拉克", f: "🇮🇶", fact: "兩河流域文明，求主醫治並恢復這片福音古地。", m: { q: "幼發拉底河在哪卷書出現？", o: ["創世記", "馬太福音", "路加福音", "約翰福音"], a: 0 } },
+  { n: "伊朗", f: "🇮🇷", fact: "波斯土地正經歷歷史性的家庭教會大復興。", m: { q: "萬民都要向誰跪拜？", o: ["神", "外星人", "明星", "財主"], a: 0 } },
+  { n: "敘利亞", f: "🇸🇾", fact: "大馬士革是保羅遇見主的地方，求主再次眷顧。", m: { q: "誰在大馬士革路上見主？", o: ["彼得", "保羅", "約翰", "多馬"], a: 1 } },
+  { n: "阿塞拜疆", f: "🇦🇿", fact: "高加索之光，求主堅固當地脆弱但堅韌的教會。", m: { q: "我們是世上的？", o: ["糖", "鹽和光", "水", "風"], a: 1 } },
+  { n: "肯亞", f: "🇰🇪", fact: "東非宣教中心，積極差派同工進入內陸未得之民。", m: { q: "宣教的出發點應是？", o: ["愛與憐憫", "憤怒", "利益", "命令"], a: 0 } },
+  { n: "衣索比亞", f: "🇪🇹", fact: "非洲唯一的基督教大國傳承，需為宣教異象代禱。", m: { q: "腓利帶領哪國太監受洗？", o: ["埃及", "衣索比亞", "羅馬", "波斯"], a: 1 } },
+  { n: "南非", f: "🇿🇦", fact: "致力於種族和解與社會轉化的福音事工。", m: { q: "在基督裡我們都？", o: ["合而為一", "分高低", "不同國", "一樣窮"], a: 0 } },
+  { n: "尼及利亞", f: "🇳🇬", fact: "非洲人口最多，也是基督徒與穆斯林交鋒的宣教前線。", m: { q: "宣教需要什麼果子？", o: ["蘋果", "聖靈的果子", "苦瓜", "名氣"], a: 1 } },
+  { n: "加納", f: "🇬🇭", fact: "西非的福音燈塔，正積極參與全球跨文化宣教。", m: { q: "宣教的終極目標是？", o: ["使神得榮耀", "出名", "賺錢", "旅遊"], a: 0 } },
+  { n: "馬達加斯加", f: "🇲🇬", fact: "海島宣教致力於社區轉化與兒童心靈重建。", m: { q: "屬天的財寶積攢在？", o: ["銀行", "天上", "地心", "口袋"], a: 1 } },
+  { n: "埃及", f: "🇪🇬", fact: "科普特教會歷史悠久，求主賜下新一波的復興。", m: { q: "誰曾帶領百姓出埃及？", o: ["大衛", "摩西", "所羅門", "雅各"], a: 1 } },
+  { n: "坦尚尼亞", f: "🇹🇿", fact: "為吉力馬札羅山腳下的部族福音化禱告。", m: { q: "神的心意是不願一人？", o: ["沉淪", "睡覺", "吃飯", "跳舞"], a: 0 } },
+  { n: "烏干達", f: "🇺🇬", fact: "曾發生大規模殉道，現為福音大收割的工場。", m: { q: "福音大收割是指？", o: ["種稻", "多人歸主", "割草", "發財"], a: 1 } },
+  { n: "盧安達", f: "🇷🇼", fact: "教會在種族大屠殺後的修復工作中扮演關鍵角色。", m: { q: "主耶穌教導我們要？", o: ["饒恕", "報仇", "生氣", "遺忘"], a: 0 } },
+  { n: "蘇丹", f: "🇸🇩", fact: "為在動盪與受壓中堅持信仰的肢體呼求平安。", m: { q: "耶穌說我是好？", o: ["牧人", "獵人", "農夫", "木匠"], a: 0 } },
+  { n: "利比亞", f: "🇱🇾", fact: "福音的大門正透過國際救援與媒體緩慢開啟。", m: { q: "宣教需要不斷的？", o: ["抱怨", "裝備與祈禱", "花錢", "玩耍"], a: 1 } },
+  { n: "突尼西亞", f: "🇹🇳", fact: "早期教會歷史重鎮，求主重新點燃屬靈之火。", m: { q: "殉道者的血是？", o: ["教會的種子", "失敗", "結束", "憤怒"], a: 0 } },
+  { n: "摩洛哥", f: "🇲🇦", fact: "透過商務與技藝交流，向當地民情緩慢撒種。", m: { q: "我們要常存？", o: ["感恩的心", "憤怒", "懷疑", "虛假"], a: 0 } },
+  { n: "阿爾及利亞", f: "🇩🇿", fact: "為北非福音門路的開啟與宣教士的智慧代禱。", m: { q: "誰必與我們常在？", o: ["錢", "耶穌", "敵人", "煩惱"], a: 1 } },
+  { n: "塞內加爾", f: "🇸🇳", fact: "西非福音廣播中心，傳遞平安的消息給萬民。", m: { q: "主是我們的？", o: ["老闆", "牧者", "僕人", "路人"], a: 1 } },
+  { n: "贊比亞", f: "🇿🇲", fact: "宣教士在此建立了許多基礎教育與醫療據點。", m: { q: "敬畏耶和華是？", o: ["知識的開端", "痛苦", "結束", "玩笑"], a: 0 } },
+  { n: "辛巴威", f: "🇿🇼", fact: "在經濟動盪中，福音是當地百姓唯一的依靠。", m: { q: "主的恩典是？", o: ["夠用的", "不夠", "交換的", "買來的"], a: 0 } },
+  { n: "安哥拉", f: "🇦🇴", fact: "歷經戰火，現正處於教會增長與門訓建立期。", m: { q: "福音能帶給人？", o: ["永生與盼望", "詛咒", "災禍", "債務"], a: 0 } },
+  { n: "莫三比克", f: "🇲🇿", fact: "深受自然災害威脅，需要慈惠宣教與主愛溫暖。", m: { q: "主要差遣誰去？", o: ["天使", "牧師", "每位門徒", "警察"], a: 2 } },
+  { n: "英國", f: "🇬🇧", fact: "現代宣教運動發源地，差派了戴德生與威廉克里。", m: { q: "戴德生是哪國人？", o: ["美國", "英國", "德國", "法國"], a: 1 } },
+  { n: "法國", f: "🇫🇷", fact: "高度世俗化，需要藝術與留學生事工等創意策略。", m: { q: "宣教對象包含？", o: ["學生", "本國人", "移民", "以上皆是"], a: 3 } },
+  { n: "德國", f: "🇩🇪", fact: "馬丁路德宗教改革之地，求主恢復聖經的權威。", m: { q: "路德在哪發起改革？", o: ["羅馬", "德國", "瑞士", "英國"], a: 1 } },
+  { n: "義大利", f: "🇮🇹", fact: "福音在此歷史悠久，羅馬曾是宣教的火車頭。", m: { q: "羅馬書的作者是？", o: ["彼得", "保羅", "約翰", "雅各"], a: 1 } },
+  { n: "西班牙", f: "🇪🇸", fact: "曾派遣教士到新大陸，現需本地教會福音復興。", m: { q: "宣教是擴張誰的國度？", o: ["自己的", "上帝的國", "國家的", "財團的"], a: 1 } },
+  { n: "瑞士", f: "🇨🇭", fact: "加爾文在日內瓦改革，影響全球歸正信仰發展。", m: { q: "誰在日內瓦改革？", o: ["路德", "加爾文", "利瑪竇", "特蕾莎"], a: 1 } },
+  { n: "荷蘭", f: "🇳🇱", fact: "宣教背景深厚，曾在多處島嶼建立早期福音站。", m: { q: "福音要傳給？", o: ["萬民", "猶太人", "外邦人", "以上皆是"], a: 3 } },
+  { n: "比利時", f: "🇧🇪", fact: "多元移民交會地，是接觸未得群體的新機會。", m: { q: "宣教士需要什麼果子？", o: ["仁愛喜樂和平", "金幣", "苦瓜", "名氣"], a: 0 } },
+  { n: "希臘", f: "🇬🇷", fact: "保羅曾在雅典亞略巴古講道，宣告未識之神。", m: { q: "保羅在雅典哪裡講道？", o: ["亞略巴古", "神廟", "海邊", "監獄"], a: 0 } },
+  { n: "波蘭", f: "🇵🇱", fact: "深受天主教傳統影響，需為福音活潑應用代禱。", m: { q: "耶穌說我是生命的？", o: ["糧", "石頭", "沙子", "雜草"], a: 0 } },
+  { n: "捷克", f: "🇨🇿", fact: "無神論比例高，需為當代青年的靈性需求代禱。", m: { q: "宣教士像？", o: ["撒種的", "獵人", "收稅的", "演戲的"], a: 0 } },
+  { n: "奧地利", f: "🇦🇹", fact: "透過音樂事工接觸這片充滿藝術氣息的土地。", m: { q: "敬拜應以什麼？", o: ["心靈和誠實", "虛假", "隨便", "生氣"], a: 0 } },
+  { n: "挪威", f: "🇳🇴", fact: "積極參與全球聖經翻譯，差派比率名列前茅。", m: { q: "聖經是誰的話？", o: ["神", "人", "天使", "魔鬼"], a: 0 } },
+  { n: "瑞典", f: "🇸🇪", fact: "曾派遣大量勇士，現致力於跨文化移民事工。", m: { q: "我們要愛鄰舍？", o: ["如己", "如敵", "如金", "如草"], a: 0 } },
+  { n: "芬蘭", f: "🇫🇮", fact: "透過電台與文字，向北極圈傳播主的暖流。", m: { q: "福音要傳到？", o: ["地極", "家門口", "只有亞洲", "夢裡"], a: 0 } },
+  { n: "丹麥", f: "🇩🇰", fact: "福利體系完善但靈性乾旱，需重新發掘主愛。", m: { q: "誰必與我們常在？", o: ["耶穌", "錢", "敵人", "煩惱"], a: 0 } },
+  { n: "冰島", f: "🇮🇸", fact: "極地工場，求主激勵當地信徒傳承宣教火種。", m: { q: "主耶穌教導我們要？", o: ["饒恕", "報仇", "生氣", "遺忘"], a: 0 } },
+  { n: "葡萄牙", f: "🇵🇹", fact: "宣教歷史悠久，現需屬靈二代的異象傳遞。", m: { q: "主要我們去使誰作門徒？", o: ["萬民", "部分人", "鄰居", "富人"], a: 0 } },
+  { n: "俄羅斯", f: "🇷🇺", fact: "幅員遼闊，需為跨越時區的福音廣播工作代禱。", m: { q: "俄羅斯傳統信仰是？", o: ["東正教", "佛教", "浸信會", "道教"], a: 0 } },
+  { n: "烏克蘭", f: "🇺🇦", fact: "苦難中教會正發揮憐憫與救助的強大光輝。", m: { q: "主耶穌說勞苦的人可以？", o: ["到我這裡來", "哭泣", "放棄", "逃跑"], a: 0 } },
+  { n: "美國", f: "🇺🇸", fact: "全球最大的宣教資源後盾，差派力影響深遠。", m: { q: "美國發生過著名的？", o: ["大覺醒復興", "大崩盤", "大逃亡", "大遷徙"], a: 0 } },
+  { n: "加拿大", f: "🇨🇦", fact: "跨文化宣教的絕佳工場，匯集各族裔移民。", m: { q: "向各民族宣教是？", o: ["跨文化宣教", "太空宣教", "深海宣教", "監獄宣教"], a: 0 } },
+  { n: "墨西哥", f: "🇲🇽", fact: "中南美洲宣教跳板，家庭福音事工興旺。", m: { q: "宣教核心是？", o: ["愛", "憤怒", "利益", "命令"], a: 0 } },
+  { n: "巴西", f: "🇧🇷", fact: "南半球宣教新興力量，向北非差派許多同工。", m: { q: "巴西著名標誌是？", o: ["耶穌像", "金字塔", "巴黎鐵塔", "大笨鐘"], a: 0 } },
+  { n: "阿根廷", f: "🇦🇷", fact: "媒體與廣播宣教影響力深入南美洲各角落。", m: { q: "傳福音的動力是？", o: ["聖靈", "大財主", "政府", "網友"], a: 0 } },
+  { n: "智利", f: "🇨🇱", fact: "宣教士在狹長國境內致力於弱勢群體服事。", m: { q: "宣教士需有？", o: ["僕人的心", "驕傲", "懶惰", "抱怨"], a: 0 } },
+  { n: "秘魯", f: "🇵🇪", fact: "致力於原住民與安地斯山脈部落的開拓。", m: { q: "秘魯著名的文明？", o: ["印加", "馬雅", "阿茲特克", "埃及"], a: 0 } },
+  { n: "哥倫比亞", f: "🇨🇴", fact: "福音是動盪社會中修復關係與轉化的盼望。", m: { q: "主耶穌是？", o: ["和平君王", "債主", "司機", "服務員"], a: 0 } },
+  { n: "委內瑞拉", f: "🇻🇪", fact: "物質缺乏之處，教會愛心糧倉見證主恩。", m: { q: "宣教包含？", o: ["愛與行動", "吵架", "謠言", "壓力"], a: 0 } },
+  { n: "古巴", f: "🇨🇺", fact: "家庭教會增長迅速，充滿火熱的福音靈力。", m: { q: "恩典在軟弱的人身上？", o: ["完全", "沒用", "更少", "普通"], a: 0 } },
+  { n: "瓜地馬拉", f: "🇬🇹", fact: "致力於基層百姓福音事工與生活改善轉化。", m: { q: "我們是世上的？", o: ["鹽和光", "金子", "糖", "水"], a: 0 } },
+  { n: "巴拿馬", f: "🇵🇦", fact: "樞紐之地，是福音資源匯集的關鍵戰略點。", m: { q: "主常與我們在直到？", o: ["世界的末了", "吃飽", "明天", "下雨"], a: 0 } },
+  { n: "海地", f: "🇭🇹", fact: "在苦難中，宣教士與當地百姓同行分享主愛。", m: { q: "耶穌是生命的？", o: ["糧", "石頭", "沙子", "雜草"], a: 0 } },
+  { n: "牙買加", f: "🇯🇲", fact: "敬拜音樂與宣教結合，影響加勒比海地區。", m: { q: "我們要常存？", o: ["感恩的心", "憤怒", "懷疑", "虛假"], a: 0 } },
+  { n: "玻利維亞", f: "🇧🇴", fact: "高山族群的福音異象正挑戰著新一代宣教士。", m: { q: "神的心意是不願？", o: ["一人沉淪", "睡覺", "吃飯", "跳舞"], a: 0 } },
+  { n: "澳洲", f: "🇦🇺", fact: "積極培訓人才向亞太區差派跨文化宣教士。", m: { q: "宣教士可以是？", o: ["各行各業", "只有牧師", "警察", "廚師"], a: 0 } },
+  { n: "紐西蘭", f: "🇳🇿", fact: "致力於信仰傳承給新一代與族群和好工作。", m: { q: "信仰需要？", o: ["傳給下一代", "遺忘", "買賣", "隱藏"], a: 0 } },
+  { n: "斐濟", f: "🇫🇯", fact: "充滿熱情的島國教會，正轉型為宣教中心。", m: { q: "萬民都要向誰敬拜？", o: ["神", "外星人", "明星", "財主"], a: 0 } },
+  { n: "帛琉", f: "🇵🇼", fact: "海島上的屬靈燈塔，需為福音的深耕禱告。", m: { q: "主是萬王之？", o: ["王", "友", "敵", "影"], a: 0 } },
+  { n: "耶路撒冷", f: "✨", fact: "福音的起點與最終成就之地，主必快來！", m: { q: "主耶穌必將？", o: ["快來", "逃跑", "生氣", "遺忘"], a: 0 } }
+];
+
+const GENERAL_QUIZZES = [
+  { q: '主耶穌說『你們要去使___作我的門徒』？', o: ['猶太人', '萬民', '羅馬人', '鄰居'], a: 1 },
+  { q: '聖靈降臨節是紀念什麼？', o: ['耶穌復活', '聖靈賜下', '耶穌降生', '出埃及'], a: 1 },
+  { q: '被稱為「外邦人的使徒」是誰？', o: ['彼得', '約翰', '保羅', '雅各'], a: 2 },
+  { q: '大使命記載在馬太福音第幾章？', o: ['第1章', '第10章', '第24章', '第28章'], a: 3 },
+  { q: '聖經中「福音」的意思是？', o: ['好消息', '壞消息', '法律', '預言'], a: 0 },
+  { q: '第一位為主殉道的人是誰？', o: ['彼得', '司提反', '保羅', '約翰'], a: 1 },
+  { q: '哪一座城市被稱為「宣教的安提阿」？', o: ['耶路撒冷', '安提阿', '羅馬', '雅典'], a: 1 },
+  { q: '耶穌在世上行的第一個神蹟是？', o: ['平靜風浪', '五餅二魚', '水變酒', '醫治瞎子'], a: 2 },
+  { q: '摩西帶領以色列人出埃及時跨過了哪裡？', o: ['約旦河', '紅海', '死海', '尼羅河'], a: 1 },
+  { q: '大衛用什麼擊敗了歌利亞？', o: ['寶劍', '長矛', '機槍', '機弦甩石'], a: 3 },
+  { q: '耶穌降生在哪個城市？', o: ['拿撒勒', '伯利恆', '迦百農', '耶利哥'], a: 1 },
+  { q: '誰在曠野呼喊「預備主的道」？', o: ['施洗約翰', '以賽亞', '耶利米', '以利亞'], a: 0 }
+];
+
+// --- 組件定義區 ---
+
+const NavItem = ({ active, icon, label, onClick }) => (
+  <button onClick={onClick} className={`flex flex-col items-center p-2 transition-all duration-300 ${active ? 'text-blue-600 scale-110 font-black' : 'text-slate-300 hover:text-blue-400'}`}>
+    {React.cloneElement(icon, { size: 24, strokeWidth: active ? 3 : 2 })}
+    <span className="text-[10px] mt-1">{label}</span>
+  </button>
+);
+
+const Navbar = ({ activePage, setActivePage, handleLogout }) => (
+  <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-100 z-50 px-6 py-3 md:top-0 md:bottom-auto md:border-b shadow-2xl">
+    <div className="max-w-4xl mx-auto flex justify-between items-center">
+      <NavItem active={activePage === 'game'} icon={<MapIcon/>} label="宣教地" onClick={()=>setActivePage('game')} />
+      <NavItem active={activePage === 'leaderboard'} icon={<Trophy/>} label="英雄榜" onClick={()=>setActivePage('leaderboard')} />
+      <NavItem active={activePage === 'profile'} icon={<User/>} label="收藏博物館" onClick={()=>setActivePage('profile')} />
+      <button onClick={handleLogout} className="flex flex-col items-center text-slate-300 hover:text-red-500 p-2 transition-all">
+        <LogOut size={24} />
+        <span className="text-[10px] font-black mt-1">登出</span>
+      </button>
+    </div>
+  </nav>
+);
+
+// --- 重試機制封裝組件 ---
+const RetryWrapper = ({ GameComponent, onComplete }) => {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  const handleComplete = (result) => {
+    if (result === true || (typeof result === 'object' && result.success)) {
+      onComplete(result);
+    } else {
+      setFailed(true);
+    }
+  };
+
+  if (failed) {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 animate-in zoom-in">
+        <div className="text-6xl mb-4">💦</div>
+        <p className="text-2xl font-black text-blue-900 mb-2">哎呀，差一點！</p>
+        <p className="text-slate-500 font-bold mb-8 text-sm text-center">宣教路上難免遇到挑戰<br/>你可以不斷嘗試直到成功！</p>
+        <button 
+          onClick={() => { setFailed(false); setAttempt(a => a + 1); }} 
+          className="w-full bg-yellow-400 text-blue-900 px-8 py-4 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-transform mb-4"
+        >
+          💪 重新挑戰
+        </button>
+        <button onClick={() => onComplete(false)} className="text-slate-400 font-bold hover:text-slate-600 text-sm underline underline-offset-4">
+          放棄關卡 (後退 2 格)
+        </button>
+      </div>
+    );
+  }
+
+  return <GameComponent key={attempt} onComplete={handleComplete} />;
+};
+
+// 1. 升級版 圈圈叉叉 (破三關)
+const TicTacToe = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [board, setBoard] = useState(Array(9).fill(null));
+  const [isXNext, setIsXNext] = useState(true);
+  const [winner, setWinner] = useState(null);
+
+  const calculateWinner = (s) => {
+    const l = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+    for (let i=0; i<l.length; i++) { const [a,b,c] = l[i]; if(s[a] && s[a]===s[b] && s[a]===s[c]) return s[a]; }
+    return s.includes(null) ? null : 'Draw';
+  };
+
+  const handleClick = (i) => {
+    if (winner || board[i]) return;
+    const newBoard = [...board]; newBoard[i] = 'X'; setBoard(newBoard);
+    const win = calculateWinner(newBoard); if(win) { setWinner(win); return; }
+    setIsXNext(false); setTimeout(() => computerMove(newBoard, stage), 400);
+  };
+
+  const computerMove = (curr, currentStage) => {
+    const empty = curr.map((v, i) => v === null ? i : null).filter(v => v !== null);
+    if (empty.length === 0) return;
+    
+    let move = -1;
+    const findMove = (player) => {
+      const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+      for (let [a,b,c] of lines) {
+        if (curr[a]===player && curr[b]===player && curr[c]===null) return c;
+        if (curr[a]===player && curr[c]===player && curr[b]===null) return b;
+        if (curr[b]===player && curr[c]===player && curr[a]===null) return a;
+      }
+      return -1;
+    };
+
+    if (currentStage === 1) {
+      move = empty[Math.floor(Math.random() * empty.length)];
+    } else if (currentStage === 2) {
+      move = findMove('X');
+      if (move === -1) move = empty[Math.floor(Math.random() * empty.length)];
+    } else {
+      move = findMove('O'); 
+      if (move === -1) move = findMove('X'); 
+      if (move === -1 && curr[4] === null) move = 4; 
+      if (move === -1) move = empty[Math.floor(Math.random() * empty.length)];
+    }
+
+    const newBoard = [...curr]; newBoard[move] = 'O'; setBoard(newBoard);
+    const win = calculateWinner(newBoard); if(win) setWinner(win);
+    setIsXNext(true);
+  };
+
+  const handleNextStage = () => {
+    if (winner === 'O') {
+      onComplete(false);
+    } else {
+      if (stage < 3) {
+        setStage(stage + 1); setBoard(Array(9).fill(null)); setWinner(null); setIsXNext(true);
+      } else {
+        onComplete(true); 
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center">
+      <p className="mb-4 font-bold text-blue-800 bg-blue-50 px-4 py-2 rounded-xl">圈圈叉叉 破三關：第 {stage} 關！</p>
+      <div className="grid grid-cols-3 gap-2 mb-4 bg-blue-50 p-2 rounded-2xl">
+        {board.map((v, i) => (
+          <button key={i} onClick={() => handleClick(i)} className="w-16 h-16 bg-white rounded-xl shadow-md flex items-center justify-center text-3xl font-black text-blue-600 active:scale-90 transition-transform">
+            {v === 'X' ? '十' : v === 'O' ? '〇' : ''}
+          </button>
+        ))}
+      </div>
+      {winner && (
+        <button onClick={handleNextStage} className={`text-white px-8 py-3 rounded-full font-black animate-bounce shadow-lg ${winner === 'O' ? 'bg-red-500' : 'bg-blue-600'}`}>
+          {winner === 'O' ? '被電腦打敗，結算' : stage < 3 ? '進入下一關' : '完全通關！領取獎勵'}
+        </button>
+      )}
+    </div>
+  );
+};
+
+// 2. 升級版 30秒快問快答
+const FastQuizGame = ({ onComplete }) => {
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [score, setScore] = useState(0);
+  const [qIndex, setQIndex] = useState(0);
+  const [quizzes, setQuizzes] = useState([]);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    let pool = [...GENERAL_QUIZZES].sort(() => Math.random() - 0.5);
+    setQuizzes(pool);
+    setActive(true);
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => {
+      setTimeLeft(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [active]);
+
+  useEffect(() => {
+    if (timeLeft === 0 && active) {
+      setActive(false);
+      setTimeout(() => onComplete(score >= 80), 1000);
+    }
+  }, [timeLeft, active, score, onComplete]);
+
+  const handleAnswer = (isCorrect) => {
+    if (isCorrect) setScore(s => s + 10);
+    setQIndex(idx => (idx + 1) % quizzes.length);
+  };
+
+  if (!quizzes.length) return null;
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <div className="flex justify-between w-full mb-4 px-2">
+        <span className="font-black text-red-500 text-xl">⏳ {timeLeft}s</span>
+        <span className="font-black text-blue-600 text-xl">分數: {score}/80</span>
+      </div>
+      {timeLeft > 0 ? (
+        <div className="w-full space-y-4">
+          <div className="bg-slate-50 p-4 rounded-xl border-2 border-blue-100 min-h-[80px] flex items-center justify-center">
+            <p className="text-blue-800 font-bold text-center">{quizzes[qIndex].q}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {quizzes[qIndex].o.map((o, i) => (
+              <button key={i} onClick={() => handleAnswer(i === quizzes[qIndex].a)} className="w-full py-4 px-2 bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 rounded-xl font-black text-sm transition-all shadow-sm active:scale-95 text-slate-700">{o}</button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="text-center py-8">
+          <p className="text-3xl font-black mb-2">{score >= 80 ? '🎉 過關！' : '😢 挑戰失敗'}</p>
+          <p className="text-slate-500">總分：{score}</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// 3. 宣教恩典轉盤 (全獎勵 + 前置任務)
+const RouletteGame = ({ onComplete }) => {
+  const [preChallengePassed, setPreChallengePassed] = useState(false);
+  const [quiz] = useState(() => GENERAL_QUIZZES[Math.floor(Math.random() * GENERAL_QUIZZES.length)]);
+  const [spinning, setSpinning] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [result, setResult] = useState(null);
+
+  const slices = [
+    { label: "天幣+50", bonus: 50, color: "#facc15" },
+    { label: "天幣+100", bonus: 100, color: "#3b82f6" },
+    { label: "天幣+150", bonus: 150, color: "#a855f7" },
+    { label: "天幣+200", bonus: 200, color: "#ef4444" },
+    { label: "天幣+250", bonus: 250, color: "#10b981" },
+    { label: "天幣+300", bonus: 300, color: "#f97316" }
+  ];
+
+  const spin = () => {
+    if (spinning) return;
+    setSpinning(true);
+    const extraSpins = 5 * 360;
+    const randomAngle = Math.floor(Math.random() * 360);
+    const finalRotation = rotation + extraSpins + randomAngle;
+    setRotation(finalRotation);
+
+    setTimeout(() => {
+      setSpinning(false);
+      const normalizedAngle = finalRotation % 360;
+      const sliceAngle = 360 / slices.length;
+      const index = Math.floor((360 - (normalizedAngle % 360) + sliceAngle/2) % 360 / sliceAngle);
+      const wonSlice = slices[index];
+      setResult(wonSlice);
+    }, 3000); 
+  };
+
+  if (!preChallengePassed) {
+    return (
+      <div className="flex flex-col items-center w-full">
+         <p className="mb-2 font-bold text-blue-800">解鎖恩典轉盤</p>
+         <p className="text-xs text-slate-500 mb-4 font-bold bg-slate-100 px-3 py-1 rounded-full">請先答對一題，獲取轉動資格！</p>
+         <div className="w-full space-y-4">
+           <div className="bg-slate-50 p-4 rounded-xl border-2 border-blue-100 min-h-[80px] flex items-center justify-center">
+             <p className="text-blue-800 font-bold text-center">{quiz.q}</p>
+           </div>
+           <div className="grid grid-cols-2 gap-2">
+             {quiz.o.map((o, i) => (
+               <button key={i} onClick={() => {
+                 if (i === quiz.a) setPreChallengePassed(true);
+                 else onComplete(false); 
+               }} className="w-full py-4 px-2 bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 rounded-xl font-black text-sm transition-all shadow-sm active:scale-95 text-slate-700">{o}</button>
+             ))}
+           </div>
+         </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center overflow-hidden">
+      <p className="mb-6 font-bold text-blue-800">宣教恩典轉盤：轉出你的祝福！</p>
+      <div className="relative w-48 h-48 mb-8">
+        <div className="absolute top-[-15px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[20px] border-t-slate-800 z-20"></div>
+        <div 
+          className="w-full h-full rounded-full border-4 border-slate-800 shadow-xl overflow-hidden relative transition-transform duration-[3000ms] ease-out"
+          style={{ transform: `rotate(${rotation}deg)` }}
+        >
+          {slices.map((s, i) => {
+            const angle = i * (360 / slices.length);
+            return (
+              <div 
+                key={i} 
+                className="absolute top-0 left-0 w-full h-full"
+                style={{ transform: `rotate(${angle}deg)` }}
+              >
+                <div 
+                  className="w-full h-1/2 origin-bottom flex justify-center pt-4 font-black text-[12px] text-white"
+                  style={{ backgroundColor: s.color, transform: `skewY(${90 - (360/slices.length)}deg)`, transformOrigin: 'bottom left' }}
+                >
+                  <span style={{ transform: `skewY(-${90 - (360/slices.length)}deg) rotate(30deg)` }}>{s.label}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {!result ? (
+        <button onClick={spin} disabled={spinning} className="bg-yellow-400 text-blue-900 px-8 py-3 rounded-full font-black text-xl shadow-lg active:scale-95 transition-transform">轉動輪盤</button>
+      ) : (
+        <button onClick={() => onComplete({ success: true, extraCoins: result.bonus })} className={`px-8 py-3 rounded-full font-black text-xl shadow-lg text-white animate-bounce bg-emerald-500`}>
+          獲得 {result.label}！領取獎勵
+        </button>
+      )}
+    </div>
+  );
+};
+
+// 4. 宣教找碴 (找錯誤) 破三關
+const SpotDiffGame = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [found, setFound] = useState([]);
+  const [grid, setGrid] = useState([]);
+
+  const normalIcons = ['📖', '⛪', '🕊️', '✝️', '🙏', '🎵'];
+  const errorIcons = ['💰', '👿', '⚔️', '🚬', '🎲', '🍾'];
+
+  useEffect(() => {
+    const size = stage === 1 ? 16 : stage === 2 ? 25 : 36; // 4x4, 5x5, 6x6
+    let items = [];
+    for (let i=0; i<size - 3; i++) {
+      items.push({ id: i, icon: normalIcons[Math.floor(Math.random() * normalIcons.length)], isError: false });
+    }
+    for (let i=0; i<3; i++) {
+      items.push({ id: size + i, icon: errorIcons[Math.floor(Math.random() * errorIcons.length)], isError: true });
+    }
+    items.sort(() => Math.random() - 0.5);
+    setGrid(items);
+    setFound([]);
+  }, [stage]);
+
+  const handleClick = (item, idx) => {
+    if (item.isError && !found.includes(idx)) {
+      const newFound = [...found, idx];
+      setFound(newFound);
+      if (newFound.length === 3) {
+        if (stage < 3) {
+          setTimeout(() => setStage(stage + 1), 800);
+        } else {
+          setTimeout(() => onComplete(true), 800);
+        }
+      }
+    }
+  };
+
+  const cols = stage === 1 ? 'grid-cols-4' : stage === 2 ? 'grid-cols-5' : 'grid-cols-6';
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">宣教找碴：第 {stage} 關</p>
+      <p className="text-xs text-slate-500 mb-4 bg-slate-100 px-3 py-1 rounded-full">找出 3 個不合神心意的世俗誘惑 ({found.length}/3)</p>
+      
+      <div className={`grid ${cols} gap-1 sm:gap-2 bg-blue-50 p-2 sm:p-3 rounded-2xl shadow-inner w-full max-w-[280px] mx-auto`}>
+        {grid.map((item, idx) => (
+          <button 
+            key={idx} 
+            onClick={() => handleClick(item, idx)}
+            className={`aspect-square text-2xl sm:text-3xl flex items-center justify-center rounded-xl transition-all shadow-sm ${found.includes(idx) ? 'bg-red-200 scale-90 opacity-50' : 'bg-white hover:bg-blue-100 active:scale-95'}`}
+          >
+            {item.icon}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+
+// 5. 升級版 閃躲金錢誘惑 (大幅減速版)
+const DodgeGame = ({ onComplete }) => {
+  const [playerX, setPlayerX] = useState(50);
+  const [obs, setObs] = useState([]);
+  const [time, setTime] = useState(10);
+  const [stage, setStage] = useState(1);
+  const [gameState, setGameState] = useState('playing'); // 'playing', 'stage_clear'
+  const reqRef = useRef();
+  const stateRef = useRef({ x: 50, obs: [], active: true, ticks: 0, stage: 1 });
+  const containerRef = useRef(null);
+
+  useEffect(() => { stateRef.current.stage = stage; }, [stage]);
+
+  useEffect(() => {
+    if (gameState !== 'playing') {
+       stateRef.current.active = false;
+       return;
+    }
+    stateRef.current.active = true;
+    const loop = () => {
+      let st = stateRef.current;
+      if (!st.active) return;
+      st.ticks++;
+      
+      // 放慢生成頻率
+      let spawnRate = 60 - (st.stage * 10); 
+      if (spawnRate < 10) spawnRate = 10;
+      
+      if (st.ticks % spawnRate === 0) st.obs.push({ x: Math.random() * 90, y: 0 });
+
+      // 放慢掉落速度
+      let speed = 0.6 + (st.stage * 0.3);
+      st.obs.forEach(o => o.y += speed);
+      st.obs = st.obs.filter(o => o.y < 100);
+
+      for (let o of st.obs) {
+        if (o.y > 80 && o.y < 95 && Math.abs(o.x - st.x) < 10) { 
+          if (st.active) {
+            st.active = false;
+            setTimeout(() => onComplete(false), 0);
+          }
+        }
+      }
+      setObs([...st.obs]);
+      reqRef.current = requestAnimationFrame(loop);
+    };
+    reqRef.current = requestAnimationFrame(loop);
+    
+    const t = setInterval(() => {
+      setTime(curr => (curr > 0 ? curr - 1 : 0));
+    }, 1000);
+    
+    return () => { cancelAnimationFrame(reqRef.current); clearInterval(t); };
+  }, [gameState, onComplete]);
+
+  useEffect(() => {
+    if (time === 0 && stateRef.current.active) {
+      if (stage < 3) {
+        setGameState('stage_clear');
+      } else {
+        stateRef.current.active = false;
+        cancelAnimationFrame(reqRef.current);
+        onComplete(true);
+      }
+    }
+  }, [time, stage, onComplete]);
+
+  const handleMove = (e) => {
+    if (gameState !== 'playing' || !containerRef.current) return;
+    let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    let rect = containerRef.current.getBoundingClientRect();
+    let percent = ((clientX - rect.left) / rect.width) * 100;
+    let nx = Math.max(0, Math.min(90, percent));
+    setPlayerX(nx);
+    stateRef.current.x = nx;
+  };
+
+  const handleNextStage = () => {
+    setStage(s => s + 1);
+    setTime(10);
+    stateRef.current.obs = [];
+    setObs([]);
+    setGameState('playing');
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">躲避世俗誘惑：第 {stage} 關！堅持 {time} 秒</p>
+      <p className="text-xs text-slate-500 mb-2 bg-slate-100 px-3 py-1 rounded-full animate-pulse">左右滑動人物來躲避！</p>
+      <div 
+        ref={containerRef}
+        onTouchMove={handleMove}
+        onMouseMove={handleMove}
+        className="relative w-full h-48 bg-blue-50 border-2 rounded-xl overflow-hidden touch-none shadow-inner cursor-ew-resize flex items-center justify-center"
+      >
+        {gameState === 'stage_clear' ? (
+           <div className="absolute inset-0 bg-white/90 z-20 flex flex-col items-center justify-center rounded-xl p-4 text-center animate-in zoom-in">
+              <span className="text-4xl mb-2">🌟</span>
+              <p className="font-black text-xl text-blue-900 mb-4">第 {stage} 關 成功！</p>
+              <button onClick={handleNextStage} className="bg-yellow-400 text-blue-900 px-6 py-2 rounded-full font-black active:scale-95 shadow-md transition-transform">進入第 {stage + 1} 關</button>
+           </div>
+        ) : (
+           <>
+             {obs.map((o, i) => <div key={i} className="absolute text-2xl" style={{ left: o.x + '%', top: o.y + '%' }}>💰</div>)}
+             <div className="absolute text-3xl pointer-events-none" style={{ left: playerX + '%', top: '75%' }}>🏃</div>
+           </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// 6. 升級版 宣教迷宮 (已修復第三關無解問題)
+const MazeGame = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const mazes = [
+    // 5x5
+    { grid: [[1,1,0,1,1],[0,1,1,1,0],[1,1,0,0,0],[1,0,1,1,1],[1,1,1,0,1]], end: {r:4, c:4} },
+    // 6x6
+    { grid: [[1,0,1,1,1,1],[1,1,1,0,0,1],[0,0,1,1,0,1],[1,1,1,0,0,1],[1,0,0,0,1,1],[1,1,1,1,1,1]], end: {r:5, c:5} },
+    // 7x7
+    { grid: [
+      [1, 1, 1, 0, 1, 1, 1],
+      [0, 0, 1, 0, 1, 0, 1],
+      [1, 1, 1, 1, 1, 0, 1],
+      [1, 0, 0, 0, 0, 0, 1],
+      [1, 1, 1, 1, 1, 1, 1],
+      [0, 0, 0, 1, 0, 0, 1],
+      [1, 1, 1, 1, 0, 1, 1]
+    ], end: {r:6, c:6} }
+  ];
+  const currentMaze = mazes[stage - 1];
+  const [pos, setPos] = useState({r:0, c:0});
+
+  const handleCellClick = (r, c) => {
+    const isAdjacent = Math.abs(pos.r - r) + Math.abs(pos.c - c) === 1;
+    if (isAdjacent && currentMaze.grid[r][c] === 1) {
+      setPos({r, c});
+      if (r === currentMaze.end.r && c === currentMaze.end.c) {
+        if (stage < 3) {
+          setTimeout(() => { setStage(stage + 1); setPos({r:0, c:0}); }, 500);
+        } else {
+          setTimeout(() => onComplete(true), 500);
+        }
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center select-none w-full">
+      <p className="mb-2 font-bold text-blue-800">宣教迷宮：第 {stage} 關</p>
+      <p className="text-xs text-slate-500 mb-4 bg-slate-100 px-2 py-1 rounded">點擊相鄰的白色道路尋找未得之民</p>
+      <div 
+        className="grid gap-1 bg-slate-800 p-2 rounded-xl w-full max-w-[280px] mx-auto"
+        style={{ gridTemplateColumns: `repeat(${currentMaze.grid[0].length}, minmax(0, 1fr))` }}
+      >
+        {currentMaze.grid.map((row, r) => row.map((cell, c) => (
+          <div 
+            key={`${r}-${c}`} 
+            onClick={() => handleCellClick(r, c)}
+            className={`aspect-square flex items-center justify-center rounded-md cursor-pointer transition-colors ${cell===0 ? 'bg-slate-700' : 'bg-slate-100 hover:bg-yellow-100 active:bg-yellow-300'} text-lg sm:text-2xl`}
+          >
+            {r===pos.r && c===pos.c ? '🏃' : r===currentMaze.end.r && c===currentMaze.end.c ? '🌍' : ''}
+          </div>
+        )))}
+      </div>
+    </div>
+  );
+};
+
+// 7. 升級版 抓住福音機會
+const ReactionGame = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [moles, setMoles] = useState(Array(9).fill(null));
+  const [score, setScore] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(30); 
+  const [gameState, setGameState] = useState('playing'); // 'playing', 'stage_clear'
+
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    
+    const speed = 1500 - ((stage - 1) * 200); 
+
+    const popTimer = setInterval(() => {
+      const arr = Array(9).fill(null);
+      arr[Math.floor(Math.random() * 9)] = Math.random() > 0.3 ? 'good' : 'bad';
+      setMoles(arr);
+    }, speed); 
+    
+    const timeTimer = setInterval(() => {
+      setTimeLeft(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => { clearInterval(popTimer); clearInterval(timeTimer); };
+  }, [gameState, stage]);
+
+  useEffect(() => {
+    if (timeLeft === 0 && gameState === 'playing') {
+      onComplete(false); 
+    }
+  }, [timeLeft, gameState, onComplete]);
+
+  const hit = (i, type) => {
+    if (gameState !== 'playing') return;
+    if (type === 'good') {
+       setScore(s => {
+         const ns = s + 1;
+         if (ns >= 10) {
+           if (stage < 3) {
+             setGameState('stage_clear');
+           } else {
+             setTimeout(() => onComplete(true), 300);
+           }
+         }
+         return ns;
+       });
+    } else if (type === 'bad') {
+       setScore(s => Math.max(0, s - 2));
+    }
+    const arr = [...moles]; arr[i] = null; setMoles(arr);
+  };
+
+  const handleNextStage = () => {
+    setStage(s => s + 1);
+    setScore(0);
+    setTimeLeft(30);
+    setMoles(Array(9).fill(null));
+    setGameState('playing');
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">抓住福音機會：第 {stage} 關！</p>
+      <p className="text-xs text-slate-500 mb-2 bg-slate-100 px-3 py-1 rounded-full">說明：點擊出現的✨，避開👿！</p>
+      <div className="flex justify-between w-full px-4 mb-2 text-sm font-black">
+        <span className="text-red-500">⏳ {timeLeft}s</span>
+        <span className="text-emerald-600">🎯 {score}/10</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2 bg-slate-100 p-2 rounded-2xl w-[220px] h-[220px] relative overflow-hidden">
+        {gameState === 'stage_clear' ? (
+           <div className="absolute inset-0 bg-white/95 z-20 flex flex-col items-center justify-center rounded-xl p-4 text-center animate-in zoom-in">
+             <span className="text-5xl mb-3">🌟</span>
+             <p className="font-black text-xl text-blue-900 mb-4">第 {stage} 關 成功！</p>
+             <button onClick={handleNextStage} className="bg-yellow-400 text-blue-900 px-6 py-2 rounded-full font-black active:scale-95 shadow-md transition-transform">進入第 {stage + 1} 關</button>
+           </div>
+        ) : (
+           moles.map((m, i) => (
+             <div key={i} className="bg-white rounded-xl flex items-center justify-center text-4xl shadow-inner active:scale-95 cursor-pointer select-none" onTouchStart={()=>m && hit(i,m)} onMouseDown={()=>m && hit(i,m)}>
+               {m === 'good' ? '✨' : m === 'bad' ? '👿' : ''}
+             </div>
+           ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+// 8. 升級版：英文打字挑戰
+const TypingGame = ({ onComplete }) => {
+  const [playCount, setPlayCount] = useState(1);
+  const [stage, setStage] = useState(1);
+  const [input, setInput] = useState('');
+  const [totalExtra, setTotalExtra] = useState(0);
+  const [finished, setFinished] = useState(false);
+  
+  const easySentences = [
+    {en: "God is with me", zh: "神與我同在"},
+    {en: "I am not afraid", zh: "我不害怕"},
+    {en: "I follow Jesus", zh: "我跟隨耶穌"},
+    {en: "God uses me", zh: "神使用我"},
+    {en: "Jesus loves me", zh: "耶穌愛我"},
+    {en: "Rejoice always", zh: "常常喜樂"}
+  ];
+  
+  const hardSentences = [
+    {en: "I am chosen by God", zh: "我是神所揀選的"},
+    {en: "I am a missionary", zh: "我是宣教士"},
+    {en: "I am the light of the world", zh: "我是世上的光"},
+    {en: "God gives me strength", zh: "神賜我力量"},
+    {en: "I trust in the Lord", zh: "我信靠主"},
+    {en: "I am sent by God", zh: "我是神所差遣的"},
+    {en: "I share the gospel", zh: "我分享福音"},
+    {en: "Jesus watches my steps", zh: "耶穌看顧我的腳步"},
+    {en: "I live for Jesus", zh: "我為耶穌而活"},
+    {en: "I bring hope to the world", zh: "我為世界帶來盼望"},
+    {en: "I love my church", zh: "我愛我的教會"},
+    {en: "With God, everything is possible", zh: "在神凡事都能"}
+  ];
+
+  const [target, setTarget] = useState(() => easySentences[Math.floor(Math.random() * easySentences.length)]);
+  const [timeLeft, setTimeLeft] = useState(35); 
+  const [active, setActive] = useState(true);
+
+  useEffect(() => {
+     if (!active || finished) return;
+     const t = setInterval(() => {
+        setTimeLeft(curr => (curr > 0 ? curr - 1 : 0));
+     }, 1000);
+     return () => clearInterval(t);
+  }, [active, finished]);
+
+  useEffect(() => {
+     if (timeLeft === 0 && active) {
+        setActive(false);
+        onComplete(false);
+     }
+  }, [timeLeft, active, onComplete]);
+
+  const handleChange = (e) => {
+     setInput(e.target.value);
+     if (e.target.value === target.en) {
+         setActive(false);
+         const earned = timeLeft;
+         setTotalExtra(prev => prev + earned);
+
+         if (stage === 1) {
+             setTimeout(() => {
+                setStage(2);
+                setTarget(hardSentences[Math.floor(Math.random() * hardSentences.length)]);
+                setInput('');
+                setTimeLeft(50); 
+                setActive(true);
+             }, 1000);
+         } else {
+             setFinished(true);
+         }
+     }
+  }
+
+  const handlePlayAgain = () => {
+     if (playCount >= 5) return;
+     setPlayCount(p => p + 1);
+     setStage(1);
+     setTarget(easySentences[Math.floor(Math.random() * easySentences.length)]);
+     setInput('');
+     setTimeLeft(35);
+     setFinished(false);
+     setActive(true);
+  };
+
+  if (finished) {
+      return (
+          <div className="flex flex-col items-center py-4 animate-in zoom-in">
+             <div className="text-5xl mb-4">🎉</div>
+             <p className="font-black text-2xl text-blue-900 mb-2">本輪打字完成！</p>
+             <p className="text-emerald-600 font-bold mb-6 text-lg">目前累積額外獎勵：{totalExtra} 天幣</p>
+             {playCount < 5 ? (
+                <button onClick={handlePlayAgain} className="w-full bg-yellow-400 py-4 rounded-xl font-black text-blue-900 mb-3 active:scale-95 shadow-md">再次挑戰賺天幣 (已玩 {playCount}/5 次)</button>
+             ) : (
+                <p className="text-slate-500 font-bold mb-3">已達最大遊玩次數</p>
+             )}
+             <button onClick={() => onComplete({success: true, extraCoins: totalExtra})} className="w-full bg-blue-600 text-white py-4 rounded-xl font-black active:scale-95 shadow-md">結算獎勵並前進</button>
+          </div>
+      );
+  }
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">英文打字挑戰：第 {stage} 關！</p>
+      
+      <p className="text-xs text-emerald-700 mb-4 font-bold bg-emerald-100 px-4 py-1.5 rounded-full text-center">說明：時間越短，累積天幣越多！</p>
+      
+      <div className="flex justify-between w-full px-4 mb-4 text-sm font-black">
+        <span className="text-red-500">⏳ 剩餘 {timeLeft} 秒</span>
+        <span className="text-emerald-600">累積天幣: {totalExtra}</span>
+      </div>
+      
+      <div className="bg-slate-50 border-2 border-slate-200 p-4 rounded-xl w-full text-center mb-6">
+        <p className="text-sm text-slate-500 mb-2 font-bold">請完全照打以下句子 (含大小寫)：</p>
+        <p className="text-xl font-black text-blue-900 tracking-wide select-none">{target.en}</p>
+        <p className="text-sm font-bold text-blue-500 mt-2 bg-blue-100 inline-block px-3 py-1 rounded-full">{target.zh}</p>
+      </div>
+
+      <input 
+        type="text" 
+        value={input}
+        onChange={handleChange}
+        placeholder="點此開始輸入..."
+        autoComplete="off"
+        spellCheck="false"
+        className="w-full text-center p-4 rounded-xl border-2 border-blue-300 focus:border-blue-500 outline-none font-bold text-lg text-slate-700 shadow-inner"
+        style={{ fontSize: '16px' }} 
+      />
+      {input === target.en && <p className="text-emerald-600 font-black mt-4 animate-bounce">太棒了！準備好換下一題！</p>}
+    </div>
+  );
+};
+
+// 9. 更新：祝福畫布 (DrawingCardGame) 新增顏色、橡皮擦、分享
+const DrawingCardGame = ({ onComplete }) => {
+  const canvasRef = useRef(null);
+  const [color, setColor] = useState('#ef4444');
+  const [isEraser, setIsEraser] = useState(false);
+  const [textInput, setTextInput] = useState('');
+  const isDrawing = useRef(false);
+
+  const palette = ['#ef4444', '#f97316', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#1e293b'];
+  const bgColor = '#fffbeb';
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = bgColor; 
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#fcd34d';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  }, []);
+
+  const getPos = (e) => {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+      x: (clientX - rect.left) * (canvas.width / rect.width),
+      y: (clientY - rect.top) * (canvas.height / rect.height)
+    };
+  };
+
+  const startDraw = (e) => { isDrawing.current = true; draw(e); };
+  const endDraw = () => { isDrawing.current = false; };
+  const draw = (e) => {
+    if (!isDrawing.current) return;
+    if (e.cancelable) e.preventDefault();
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const { x, y } = getPos(e);
+    
+    ctx.fillStyle = isEraser ? bgColor : color;
+    ctx.beginPath();
+    ctx.arc(x, y, isEraser ? 15 : 4, 0, Math.PI * 2); 
+    ctx.fill();
+  };
+
+  const handleAddText = () => {
+    if(!textInput.trim()) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    const y = 60 + Math.random() * 180;
+    ctx.fillText(textInput, canvas.width / 2, y);
+    setTextInput('');
+  };
+
+  const handleClear = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#fcd34d';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  };
+
+  const handleDownload = () => {
+    const canvas = canvasRef.current;
+    const link = document.createElement('a');
+    link.download = '宣教祝福卡片.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    onComplete({success: true, extraCoins: 50});
+  };
+
+  const handleShare = async () => {
+    const canvas = canvasRef.current;
+    canvas.toBlob(async (blob) => {
+      if (navigator.share) {
+        try {
+          const file = new File([blob], 'mission-card.png', { type: 'image/png' });
+          await navigator.share({
+            title: '宣教祝福卡片',
+            text: '送給你一張專屬的宣教祝福卡片！',
+            files: [file],
+          });
+          onComplete({success: true, extraCoins: 50});
+        } catch (err) {
+          handleDownload(); // 分享失敗或取消則改為下載
+        }
+      } else {
+        handleDownload(); // 不支援分享則直接下載
+      }
+    });
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800 text-lg">製作專屬祝福卡片</p>
+      <p className="text-xs text-slate-500 mb-4 bg-slate-100 px-4 py-2 rounded-xl text-center font-bold">
+        任務：做一張卡片給你想要祝福的人<br/>畫畫＋打字，完成後可下載分享！
+      </p>
+
+      <canvas
+         ref={canvasRef}
+         width={300}
+         height={300}
+         className="bg-amber-50 border-4 border-amber-200 rounded-2xl shadow-inner touch-none cursor-crosshair mb-4 w-full max-w-[280px] aspect-square"
+         onMouseDown={startDraw}
+         onMouseMove={draw}
+         onMouseUp={endDraw}
+         onMouseLeave={endDraw}
+         onTouchStart={startDraw}
+         onTouchMove={draw}
+         onTouchEnd={endDraw}
+         onTouchCancel={endDraw}
+      />
+
+      <div className="flex gap-2 w-full max-w-[280px] mb-4">
+         <input type="text" value={textInput} onChange={e=>setTextInput(e.target.value)} placeholder="輸入想說的話..." className="flex-1 px-3 py-2 border-2 border-slate-200 rounded-xl text-sm outline-none font-bold" maxLength={15} />
+         <button onClick={handleAddText} className="bg-blue-500 text-white px-3 py-2 rounded-xl text-sm font-black whitespace-nowrap active:scale-95 shadow-sm">印上</button>
+      </div>
+
+      <div className="flex flex-col gap-3 items-center w-full max-w-[280px] mb-6">
+         <div className="flex flex-wrap justify-center gap-2">
+            {palette.map(c => (
+               <button 
+                 key={c} 
+                 onClick={() => {setColor(c); setIsEraser(false);}} 
+                 className={`w-6 h-6 rounded-full border-2 ${color === c && !isEraser ? 'border-blue-900 scale-125 shadow-md' : 'border-white shadow-sm'}`} 
+                 style={{backgroundColor: c}}
+               ></button>
+            ))}
+            <button 
+               onClick={() => setIsEraser(true)} 
+               className={`w-6 h-6 flex items-center justify-center rounded-full bg-slate-200 border-2 ${isEraser ? 'border-blue-900 scale-125 shadow-md text-blue-900' : 'border-white shadow-sm text-slate-500'}`}
+            >
+               <Eraser size={14} />
+            </button>
+         </div>
+         <button onClick={handleClear} className="text-slate-400 hover:text-red-400 font-bold text-xs underline px-2">清空重畫</button>
+      </div>
+
+      <div className="flex gap-2 w-full max-w-[280px]">
+        <button onClick={handleDownload} className="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-3 rounded-xl font-black shadow-md flex items-center justify-center gap-2 active:scale-95 transition-all text-sm">
+           <Download size={16} /> 下載
+        </button>
+        <button onClick={handleShare} className="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white py-3 rounded-xl font-black shadow-md flex items-center justify-center gap-2 active:scale-95 transition-all text-sm">
+           <Share2 size={16} /> 分享並完成
+        </button>
+      </div>
+    </div>
+  );
+};
+
+
+// 10. 升級版 記憶翻翻牌
+const MemoryMatch = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [cards, setCards] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [timeLeft, setTimeLeft] = useState(20);
+  const [active, setActive] = useState(false);
+
+  const allIcons = ['✝️', '📖', '⛪', '🕊️', '🔔', '🕯️', '🙏', '🎵', '❤️', '🌍'];
+
+  useEffect(() => {
+    let pairCount = stage === 1 ? 4 : stage === 2 ? 6 : 8;
+    let time = stage === 1 ? 20 : stage === 2 ? 30 : 40;
+    
+    let currentIcons = allIcons.slice(0, pairCount);
+    let deck = [...currentIcons, ...currentIcons]
+      .sort(() => Math.random() - 0.5)
+      .map((v, i) => ({ id: i, v, flipped: false, matched: false }));
+      
+    setCards(deck);
+    setSelected([]);
+    setTimeLeft(time);
+    setActive(true);
+  }, [stage]);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      setTimeLeft(prev => prev > 0 ? prev - 1 : 0);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+
+  useEffect(() => {
+    if (timeLeft === 0 && active) {
+      setActive(false);
+      onComplete(false);
+    }
+  }, [timeLeft, active, onComplete]);
+
+  useEffect(() => {
+    if (selected.length === 2) {
+      if (cards[selected[0]].v === cards[selected[1]].v) {
+        setCards(p => p.map((c, i) => selected.includes(i) ? { ...c, matched: true } : c));
+      }
+      const timerId = setTimeout(() => {
+        setCards(p => p.map(c => ({ ...c, flipped: false })));
+        setSelected([]);
+      }, 700);
+      return () => clearTimeout(timerId); 
+    }
+  }, [selected, cards]); 
+
+  useEffect(() => {
+    if (cards.length > 0 && cards.every(c => c.matched) && active) {
+      setActive(false); 
+      if (stage < 3) {
+        setTimeout(() => setStage(stage + 1), 800);
+      } else {
+        setTimeout(() => onComplete(true), 800);
+      }
+    }
+  }, [cards, stage, active, onComplete]); 
+
+  const handleCardClick = (index) => {
+    if (!active || cards[index].matched || cards[index].flipped || selected.length >= 2) return;
+    setCards(p => p.map((c, i) => i === index ? { ...c, flipped: true } : c));
+    setSelected(p => [...p, index]);
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">記憶翻翻牌：第 {stage} 關</p>
+      <p className="text-xs text-slate-500 mb-2 bg-slate-100 px-3 py-1 rounded-full">說明：翻開兩張相同的牌即可消除，限時內清空！</p>
+      <div className="flex justify-between w-full px-4 mb-2 text-sm font-black">
+        <span className="text-red-500">⏳ {timeLeft}s</span>
+        <span className="text-emerald-600">剩餘: {cards.filter(c=>!c.matched).length}</span>
+      </div>
+      <div className={`grid grid-cols-4 gap-2 mb-4 w-full max-w-[280px]`}>
+        {cards.map((c, i) => (
+          <button 
+            key={i} 
+            onClick={() => handleCardClick(i)} 
+            className={`aspect-square rounded-xl flex items-center justify-center text-3xl transition-all shadow-sm ${c.flipped || c.matched ? 'bg-white border-2 border-blue-200' : 'bg-blue-500 text-transparent active:scale-95'}`}
+          >
+            {c.flipped || c.matched ? c.v : '❓'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// 11. 新增：打破負面消極氣球 (BalloonPopGame)
+const BalloonPopGame = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [balloons, setBalloons] = useState([]);
+  const [score, setScore] = useState(0);
+  const [stageScore, setStageScore] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [gameState, setGameState] = useState('playing'); 
+  const reqRef = useRef();
+  const stateRef = useRef({ balloons: [], active: true, ticks: 0, stage: 1 });
+  const badWords = ['恐懼', '懶惰', '驕傲', '自私', '冷漠', '抱怨', '嫉妒'];
+
+  useEffect(() => { stateRef.current.stage = stage; }, [stage]);
+
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    stateRef.current.active = true;
+
+    const loop = () => {
+      let st = stateRef.current;
+      if (!st.active) return;
+      st.ticks++;
+
+      let spawnRate = 80 - (st.stage * 15); 
+      if (spawnRate < 15) spawnRate = 15;
+
+      if (st.ticks % spawnRate === 0) {
+        st.balloons.push({
+          id: Date.now() + Math.random(),
+          x: 10 + Math.random() * 80,
+          y: 110, 
+          word: badWords[Math.floor(Math.random() * badWords.length)]
+        });
+      }
+
+      let speed = 0.5 + (st.stage * 0.3);
+      st.balloons.forEach(b => b.y -= speed);
+      st.balloons = st.balloons.filter(b => b.y > -20); 
+
+      setBalloons([...st.balloons]);
+      reqRef.current = requestAnimationFrame(loop);
+    };
+    reqRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(reqRef.current);
+  }, [gameState]);
+
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    const timer = setInterval(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+           setGameState('stage_clear');
+           stateRef.current.active = false;
+           return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [gameState]);
+
+  const pop = (id) => {
+    if (gameState !== 'playing') return;
+    let st = stateRef.current;
+    st.balloons = st.balloons.filter(b => b.id !== id);
+    setScore(s => s + 1);
+    setStageScore(s => s + 1);
+  };
+
+  const handleNextStage = () => {
+    if (stage < 3) {
+      const nextStage = stage + 1;
+      setStage(nextStage);
+      setStageScore(0);
+      setTimeLeft(nextStage === 2 ? 45 : 60);
+      stateRef.current.balloons = [];
+      setBalloons([]);
+      setGameState('playing');
+    } else {
+      onComplete({ success: true, extraCoins: score });
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">消滅負面氣球：第 {stage} 關！</p>
+      <p className="text-xs text-slate-500 mb-2 bg-slate-100 px-3 py-1 rounded-full animate-pulse">每打破一顆氣球 = 1 天幣！</p>
+      <div className="flex justify-between w-full px-4 mb-2 text-sm font-black text-emerald-600">
+        <span className="text-red-500">⏳ {timeLeft}s</span>
+        <span>已獲天幣: {score}</span>
+      </div>
+      
+      <div className="relative w-full h-64 bg-sky-50 border-2 rounded-xl overflow-hidden touch-none shadow-inner flex items-center justify-center">
+        {gameState === 'stage_clear' ? (
+           <div className="absolute inset-0 bg-white/90 z-20 flex flex-col items-center justify-center rounded-xl p-4 text-center animate-in zoom-in">
+              <span className="text-4xl mb-2">🌟</span>
+              <p className="font-black text-xl text-blue-900 mb-2">時間到！</p>
+              <p className="text-emerald-600 font-bold mb-4">本關打破了 {stageScore} 顆氣球</p>
+              <button onClick={handleNextStage} className="bg-yellow-400 text-blue-900 px-6 py-2 rounded-full font-black active:scale-95 shadow-md transition-transform">
+                 {stage < 3 ? `進入第 ${stage + 1} 關` : '結算總天幣並前進！'}
+              </button>
+           </div>
+        ) : (
+           balloons.map(b => (
+             <div 
+               key={b.id} 
+               onTouchStart={() => pop(b.id)} 
+               onMouseDown={() => pop(b.id)} 
+               className="absolute w-12 h-14 bg-red-400 rounded-[50%] flex items-center justify-center text-white text-[10px] font-black shadow-md cursor-pointer active:scale-75 select-none" 
+               style={{ left: b.x + '%', top: b.y + '%' }}
+             >
+               {b.word}
+             </div>
+           ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+
+// 12. 新增：宣教福音車賽車遊戲 (MissionRacingGame)
+const MissionRacingGame = ({ onComplete }) => {
+  const [stage, setStage] = useState(1);
+  const [playerX, setPlayerX] = useState(50);
+  const [entities, setEntities] = useState([]);
+  const [peopleCaught, setPeopleCaught] = useState(0);
+  const [gameState, setGameState] = useState('playing'); 
+  const reqRef = useRef();
+  const stateRef = useRef({ x: 50, entities: [], active: true, ticks: 0, stage: 1 });
+  const containerRef = useRef(null);
+
+  useEffect(() => { stateRef.current.stage = stage; }, [stage]);
+
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    stateRef.current.active = true;
+    
+    const loop = () => {
+      let st = stateRef.current;
+      if (!st.active) return;
+      st.ticks++;
+
+      let spawnRate = 60 - (st.stage * 10);
+      if (spawnRate < 20) spawnRate = 20;
+
+      if (st.ticks % spawnRate === 0) {
+        const isPerson = Math.random() > 0.6; 
+        st.entities.push({
+          id: Date.now() + Math.random(),
+          x: 10 + Math.random() * 80,
+          y: -10,
+          type: isPerson ? 'person' : 'obstacle',
+          icon: isPerson ? '🧑' : (Math.random() > 0.5 ? '🚧' : '🪨')
+        });
+      }
+
+      let speed = 0.8 + (st.stage * 0.3); 
+      st.entities.forEach(e => e.y += speed);
+
+      for (let i = st.entities.length - 1; i >= 0; i--) {
+        let e = st.entities[i];
+        if (e.y > 75 && e.y < 95 && Math.abs(e.x - st.x) < 12) {
+          if (e.type === 'obstacle') {
+            st.active = false;
+            setTimeout(() => onComplete(false), 0);
+          } else if (e.type === 'person') {
+            st.entities.splice(i, 1);
+            setPeopleCaught(p => {
+              const np = p + 1;
+              if (np >= 10) {
+                 st.active = false;
+                 setTimeout(() => setGameState('stage_clear'), 0);
+              }
+              return np;
+            });
+          }
+        }
+      }
+
+      st.entities = st.entities.filter(e => e.y < 110);
+      setEntities([...st.entities]);
+      reqRef.current = requestAnimationFrame(loop);
+    };
+    reqRef.current = requestAnimationFrame(loop);
+
+    return () => { cancelAnimationFrame(reqRef.current); };
+  }, [gameState, onComplete]);
+
+  const handleMove = (e) => {
+    if (gameState !== 'playing' || !containerRef.current) return;
+    let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    let rect = containerRef.current.getBoundingClientRect();
+    let percent = ((clientX - rect.left) / rect.width) * 100;
+    let nx = Math.max(0, Math.min(90, percent));
+    setPlayerX(nx);
+    stateRef.current.x = nx;
+  };
+
+  const handleNextStage = () => {
+    if (stage < 3) {
+      setStage(s => s + 1);
+      setPeopleCaught(0);
+      stateRef.current.entities = [];
+      setEntities([]);
+      setGameState('playing');
+    } else {
+      onComplete(true);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">宣教福音車：第 {stage} 關！</p>
+      <p className="text-xs text-slate-500 mb-2 bg-slate-100 px-3 py-1 rounded-full animate-pulse">滑動福音車，躲避障礙並接滿10個人！</p>
+      <div className="flex justify-between w-full px-4 mb-2 text-sm font-black">
+        <span className="text-blue-600">🎯 目標: 10人</span>
+        <span className="text-emerald-600">已接: {peopleCaught}/10</span>
+      </div>
+
+      <div
+        ref={containerRef}
+        onTouchMove={handleMove}
+        onMouseMove={handleMove}
+        className="relative w-full h-56 bg-slate-400 border-2 rounded-xl overflow-hidden touch-none shadow-inner flex items-center justify-center cursor-ew-resize"
+      >
+        <div className="absolute top-0 bottom-0 left-[33%] border-r-2 border-dashed border-white/30"></div>
+        <div className="absolute top-0 bottom-0 left-[66%] border-r-2 border-dashed border-white/30"></div>
+
+        {gameState === 'stage_clear' ? (
+           <div className="absolute inset-0 bg-white/90 z-20 flex flex-col items-center justify-center rounded-xl p-4 text-center animate-in zoom-in">
+              <span className="text-4xl mb-2">🌟</span>
+              <p className="font-black text-xl text-blue-900 mb-4">第 {stage} 關 成功接滿！</p>
+              <button onClick={handleNextStage} className="bg-yellow-400 text-blue-900 px-6 py-2 rounded-full font-black active:scale-95 shadow-md transition-transform">
+                {stage < 3 ? `進入第 ${stage + 1} 關` : '完全通關！領取獎勵'}
+              </button>
+           </div>
+        ) : (
+           <>
+             {entities.map(e => (
+                <div key={e.id} className="absolute text-3xl" style={{ left: `${e.x}%`, top: `${e.y}%` }}>
+                  {e.icon}
+                </div>
+             ))}
+             <div className="absolute text-4xl pointer-events-none" style={{ left: `${playerX}%`, top: '75%' }}>
+                🚐
+             </div>
+           </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const QuizGame = ({ data, onComplete }) => {
+  const [quizStep, setQuizStep] = useState(0);
+  const [q2] = useState(() => GENERAL_QUIZZES[Math.floor(Math.random() * GENERAL_QUIZZES.length)]);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-slate-50 p-4 rounded-xl mb-4 border-2 border-blue-100">
+        <p className="text-blue-800 font-bold">{quizStep === 0 ? `第一題：${data.m.q}` : `第二題：${q2.q}`}</p>
+      </div>
+      {quizStep === 0 ? (
+        data.m.o.map((o, i) => (
+          <button key={i} onClick={() => { if(i === data.m.a) setQuizStep(1); else onComplete(false); }} className="w-full py-4 px-6 bg-slate-50 hover:bg-blue-600 hover:text-white rounded-2xl font-black transition-all border-2 border-transparent shadow-sm text-left">{o}</button>
+        ))
+      ) : (
+        q2.o.map((o, i) => (
+          <button key={i} onClick={() => onComplete(i === q2.a)} className="w-full py-4 px-6 bg-slate-50 hover:bg-blue-600 hover:text-white rounded-2xl font-black transition-all border-2 border-transparent shadow-sm text-left">{o}</button>
+        ))
+      )}
+    </div>
+  );
+};
+
+const BibleSortGame = ({ onComplete }) => {
+  const BOOKS = ["創世記", "出埃及記", "利未記", "民數記", "申命記", "約書亞記", "士師記", "路得記", "撒母耳記上", "撒母耳記下", "馬太福音", "馬可福音", "路加福音", "約翰福音", "使徒行傳", "羅馬書", "啟示錄"];
+  const [items, setItems] = useState([]);
+  const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    let indices = [];
+    while(indices.length < 6) {
+      let r = Math.floor(Math.random() * BOOKS.length);
+      if(!indices.includes(r)) indices.push(r);
+    }
+    indices.sort((a,b) => a - b); 
+    
+    let shuffledObjects = indices.map(i => ({ id: i, name: BOOKS[i] })).sort(() => Math.random() - 0.5);
+    setItems(shuffledObjects);
+  }, []);
+
+  const handleClick = (idx) => {
+    if (selected === null) setSelected(idx);
+    else {
+      let newItems = [...items];
+      let temp = newItems[idx];
+      newItems[idx] = newItems[selected];
+      newItems[selected] = temp;
+      setItems(newItems);
+      setSelected(null);
+      
+      if (newItems.every((val, i, arr) => i === 0 || arr[i-1].id < val.id)) {
+        setTimeout(() => onComplete(true), 500);
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <p className="mb-2 font-bold text-blue-800">聖經書卷排序：點擊交換位置</p>
+      <div className="flex flex-col gap-2 w-full max-w-[200px] mt-2">
+        {items.map((item, i) => (
+          <button 
+            key={item.id} 
+            onClick={() => handleClick(i)}
+            className={`py-3 px-4 rounded-xl font-black text-sm transition-all ${selected === i ? 'bg-yellow-400 text-blue-900 scale-105 shadow-md' : 'bg-blue-50 text-blue-800 border border-blue-200 active:bg-blue-100'}`}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+
+// --- 主程式邏輯 ---
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [playerData, setPlayerData] = useState(null);
+  const [activePage, setActivePage] = useState('game');
+  const [loading, setLoading] = useState(true);
+  const [rolling, setRolling] = useState(false);
+  const [diceValue, setDiceValue] = useState(1);
+  const [modal, setModal] = useState(null); 
+  const [allPlayers, setAllPlayers] = useState([]);
+  const [missionFeedback, setMissionFeedback] = useState(null);
+
+  const handleLogout = () => signOut(auth);
+
+  useEffect(() => {
+    if (!isConfigValid) { setLoading(false); return; }
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (!u) { setPlayerData(null); setLoading(false); }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!user || !db || !auth.currentUser) return;
+    setLoading(true);
+    const userDocRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
+    const unsubscribe = onSnapshot(userDocRef, async (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        const today = new Date().toLocaleDateString();
+        if (data.lastLoginDate !== today) {
+          setModal({ type: 'reward', coins: 100, msg: "又是充滿恩典的一天！送你宣教天幣 100 點。" });
+          await setDoc(userDocRef, { lastLoginDate: today, coins: increment(100), rollsToday: 0, gameCounts: {} }, { merge: true });
+        }
+        if (!data.gameCounts) data.gameCounts = {};
+        setPlayerData(data);
+      } else {
+        const init = { uid: user.uid, realName: user.displayName || "訪客宣教士", nickname: "訪客", coins: 200, exp: 0, level: 1, position: 0, rollsToday: 0, totalHearts: 0, visitedCountries: [], collectedVerses: [], lastRollDate: new Date().toLocaleDateString(), lastLoginDate: new Date().toLocaleDateString(), avatar: getAnimalAvatar(user.uid), role: '見習宣教士', gameCounts: {} };
+        await setDoc(userDocRef, init);
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), init);
+        setPlayerData(init);
+      }
+      setLoading(false);
+    }, (err) => setLoading(false));
+    return () => unsubscribe();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !db || !auth.currentUser) return;
+    return onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'), (snapshot) => {
+      const ps = []; snapshot.forEach(d => ps.push(d.data()));
+      ps.sort((a,b) => (Number(b.coins) || 0) - (Number(a.coins) || 0)); setAllPlayers(ps);
+    });
+  }, [user]);
+
+  const handleRollDice = async () => {
+    if (rolling || !playerData || !user) return;
+    setRolling(true);
+    let counter = 0;
+    const interval = setInterval(() => { setDiceValue(Math.floor(Math.random() * 6) + 1); counter++; if (counter > 10) { clearInterval(interval); finalizeRoll(); } }, 80);
+
+    const finalizeRoll = async () => {
+      const finalVal = Math.floor(Math.random() * 6) + 1; setDiceValue(finalVal); setRolling(false);
+      const newPos = (playerData.position + finalVal) % COUNTRIES_DB.length;
+      const userDocRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
+      const publicDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid);
+      
+      const gameTypes = ['ttt', 'mem', 'fastquiz', 'quiz', 'dodge', 'biblesort', 'reaction', 'scratch', 'maze', 'roulette', 'spotdiff', 'typing', 'drawing', 'balloonpop', 'racing'];
+      const currentCounts = playerData.gameCounts || {};
+      let chosenGame = 'quiz';
+
+      if (playerData.rollsToday === 0) {
+        chosenGame = 'quiz'; 
+      } else {
+        let availableGames = gameTypes.filter(g => {
+            if (g === 'quiz') return false; 
+            if (g === 'scratch' && (currentCounts['scratch'] || 0) >= 1) return false;
+            return (currentCounts[g] || 0) < 2 && g !== playerData.lastGame;
+        });
+
+        if (availableGames.length === 0) {
+          gameTypes.forEach(g => {
+            if (g !== 'scratch') currentCounts[g] = 0;
+          });
+          availableGames = gameTypes.filter(g => g !== playerData.lastGame && g !== 'scratch' && g !== 'quiz');
+        }
+        chosenGame = availableGames[Math.floor(Math.random() * availableGames.length)];
+      }
+      
+      currentCounts[chosenGame] = (currentCounts[chosenGame] || 0) + 1;
+      await setDoc(userDocRef, { position: newPos, rollsToday: increment(1), lastGame: chosenGame, gameCounts: currentCounts }, { merge: true });
+      await setDoc(publicDocRef, { position: newPos }, { merge: true });
+      
+      setTimeout(() => { 
+        setModal({ type: 'mission', step: 'fact', data: COUNTRIES_DB[newPos], rollIndex: playerData.rollsToday, gameType: chosenGame }); 
+      }, 600);
+    };
+  };
+
+  const handleMissionComplete = (result) => {
+    let isSuccess = result === true;
+    let extraCoins = 0;
+    let scratchedVerse = null;
+
+    if (typeof result === 'object' && result !== null) {
+      isSuccess = result.success;
+      extraCoins = result.extraCoins || 0;
+      scratchedVerse = result.scratchedVerse || null;
+    }
+
+    if (isSuccess) {
+      setMissionFeedback({ ok: true, text: `挑戰成功！獲得 100 天幣，前進 3 格！${extraCoins > 0 ? `\n(額外獲得 ${extraCoins} 天幣！)` : ''}` });
+      setTimeout(async () => {
+        await addRewards(100 + extraCoins, 30);
+        const newPos = (playerData.position + 3) % COUNTRIES_DB.length;
+        await updatePositionInDB(newPos, true, scratchedVerse);
+        setModal(null); setMissionFeedback(null);
+      }, 2000);
+    } else {
+      setMissionFeedback({ ok: false, text: '宣教方向偏差，後退 2 格。' });
+      setTimeout(async () => {
+        const newPos = (playerData.position - 2 + COUNTRIES_DB.length) % COUNTRIES_DB.length;
+        await updatePositionInDB(newPos, false, null);
+        setModal(null); setMissionFeedback(null);
+      }, 2000);
+    }
+  };
+
+  const updatePositionInDB = async (pos, isSuccess, scratchedVerse) => {
+    if (!user) return;
+    const updates = { position: pos };
+    if (isSuccess && playerData) {
+      updates.visitedCountries = arrayUnion(playerData.position);
+      if (scratchedVerse) updates.collectedVerses = arrayUnion(scratchedVerse);
+    }
+    await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main'), updates, { merge: true });
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), updates, { merge: true });
+  };
+
+  const addRewards = async (coins, exp) => {
+    if (!user || !playerData) return;
+    let nExp = (playerData.exp || 0) + exp, nLv = playerData.level, nCoins = (playerData.coins || 0) + coins;
+    if (nExp >= 100) { nExp -= 100; nLv += 1; nCoins += 100; }
+    await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main'), { coins: nCoins, exp: nExp, level: nLv }, { merge: true });
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', user.uid), { coins: nCoins, level: nLv }, { merge: true });
+  };
+
+  if (loading) return <LoadingOverlay message="正在連結全球宣教大視界..." />;
+  if (!user || (!playerData && !loading)) return <LoginPage errorMsg={isConfigValid ? "" : "Firebase 未正確設定。"} />;
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-24 font-sans text-slate-800">
+      <Navbar activePage={activePage} setActivePage={setActivePage} handleLogout={handleLogout} />
+      <main className="max-w-5xl mx-auto p-4 md:pt-20 animate-in fade-in duration-700">
+        {activePage === 'game' && (
+          <div className="space-y-6">
+            <header className="bg-white p-3 md:p-5 rounded-2xl md:rounded-3xl border border-slate-100 flex justify-between items-center shadow-lg">
+              <div className="flex items-center gap-3 md:gap-4">
+                <img src={getAnimalAvatar(user.uid)} className="w-12 h-12 md:w-16 md:h-16 rounded-xl md:rounded-2xl bg-blue-50 border-2 md:border-4 border-white shadow-md" />
+                <div>
+                  <h4 className="font-black text-base md:text-lg text-blue-900 truncate max-w-[120px] sm:max-w-none">{playerData.realName}</h4>
+                  <div className="flex items-center gap-1 md:gap-2 mt-0.5 md:mt-1">
+                    <span className="bg-blue-600 text-white text-[10px] font-black px-1.5 md:px-2 py-0.5 rounded-full shadow-sm">Lv.{playerData.level}</span>
+                    <span className="text-blue-600 font-black text-[10px] md:text-xs whitespace-nowrap">{getLevelName(playerData.level)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex items-center gap-1 text-yellow-500 font-black text-lg md:text-xl">
+                  <Coins size={20} className="md:w-[22px] md:h-[22px]" />
+                  <span>{Number(playerData.coins)}</span>
+                </div>
+                <div className="flex items-center gap-1 text-slate-400 text-[10px] md:text-xs font-bold bg-slate-50 px-2 py-1 rounded-full whitespace-nowrap">
+                  <Timer size={12} className="md:w-[14px] md:h-[14px]"/>
+                  今日次數：{playerData.rollsToday}
+                </div>
+              </div>
+            </header>
+            
+            <div className="flex flex-col items-center gap-6 py-8 bg-gradient-to-br from-blue-800 to-indigo-900 rounded-[3rem] shadow-2xl mt-4 relative overflow-hidden text-center">
+               <div className={`w-32 h-32 bg-white rounded-[2.5rem] shadow-2xl flex items-center justify-center text-7xl border-8 border-blue-50/50 transition-all ${rolling ? 'animate-bounce rotate-12 scale-110' : ''}`}>
+                 {rolling ? '🎲' : diceValue}
+               </div>
+               <div className="z-10">
+                 <p className="text-xs font-black text-blue-200 tracking-[0.3em] uppercase mb-1">抵達宣教據點</p>
+                 <h2 className="text-5xl font-black text-white drop-shadow-lg flex items-center justify-center gap-4">
+                   <span className="text-6xl">{COUNTRIES_DB[playerData.position]?.f}</span> {COUNTRIES_DB[playerData.position]?.n}
+                 </h2>
+               </div>
+               <button onClick={handleRollDice} disabled={rolling} className={`w-full max-w-sm font-black py-6 rounded-[2rem] shadow-2xl transition-all active:scale-95 flex items-center justify-center gap-4 text-2xl bg-yellow-400 text-blue-900 hover:bg-yellow-300`}>
+                 <Dices size={32} />
+                 <span>擲骰，傳福音！</span>
+               </button>
+            </div>
+
+            <div className="bg-white rounded-[3rem] shadow-2xl border-8 border-white p-3 overflow-hidden">
+              <div className="flex items-center gap-2 mb-4 px-4 pt-2"><Globe className="text-blue-500 animate-spin-slow" /><h3 className="font-black text-xl text-slate-700 tracking-tight">全球 100 國宣教地圖</h3></div>
+              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 bg-slate-100 p-2 rounded-[2.5rem] h-[500px] overflow-y-auto no-scrollbar border-inner shadow-inner">
+                {COUNTRIES_DB.map((c, idx) => {
+                  const isMe = playerData.position === idx;
+                  return (
+                    <div key={idx} className={`relative aspect-square rounded-2xl flex flex-col items-center justify-center border transition-all duration-500 ${isMe ? 'bg-yellow-400 border-yellow-600 scale-105 z-10 shadow-lg' : 'bg-white border-slate-200 hover:border-blue-200'}`}>
+                      <span className="text-2xl leading-none">{c.f}</span>
+                      <span className="text-[10px] font-black text-center leading-tight px-0.5 truncate w-full mt-1 text-slate-700">{c.n}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+        {activePage === 'leaderboard' && <LeaderboardView players={allPlayers} currentUid={user?.uid} />}
+        {activePage === 'profile' && <ProfileView playerData={playerData} getLevelName={getLevelName} />}
+      </main>
+
+      {modal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/85 backdrop-blur-xl animate-in fade-in">
+          <div className="bg-white rounded-[3rem] w-full max-w-sm overflow-hidden shadow-2xl animate-in zoom-in border-b-[16px] border-blue-600 relative">
+            
+            {!missionFeedback && (
+              <button 
+                onClick={() => setModal(null)} 
+                className="absolute top-5 right-5 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-red-50 p-2 rounded-full transition-all z-10 shadow-sm active:scale-90"
+              >
+                <X size={20} strokeWidth={3} />
+              </button>
+            )}
+
+            <div className="p-10 text-center max-h-[85vh] overflow-y-auto no-scrollbar">
+              {modal.type === 'reward' ? (
+                <>
+                  <div className="bg-yellow-50 w-24 h-24 rounded-[2rem] flex items-center justify-center mx-auto mb-8 text-yellow-500 shadow-inner animate-bounce"><Gift size={60} /></div>
+                  <h3 className="text-2xl font-black text-slate-800 mb-4">每日祝福禮物</h3>
+                  <p className="text-slate-500 mb-6 font-bold leading-relaxed">{modal.msg}</p>
+                  <div className="flex items-center justify-center gap-2 text-yellow-600 font-black text-3xl mb-8">
+                    <Coins size={32} /> +100
+                  </div>
+                  <button onClick={() => setModal(null)} className="w-full bg-blue-600 text-white font-black py-5 rounded-2xl shadow-lg">領取禮物</button>
+                </>
+              ) : modal.type === 'error' ? (
+                <><div className="bg-red-50 w-24 h-24 rounded-[2rem] flex items-center justify-center mx-auto mb-8 text-red-500"><AlertCircle size={60} /></div><h3 className="text-3xl font-black text-slate-800 mb-4">{modal.title}</h3><p className="text-slate-500 mb-10 font-bold leading-relaxed">{modal.msg}</p><button onClick={() => setModal(null)} className="w-full bg-slate-800 text-white font-black py-5 rounded-2xl">明白</button></>
+              ) : modal.step === 'fact' ? (
+                <>
+                  <div className="bg-blue-50 w-24 h-24 rounded-[2rem] flex items-center justify-center mx-auto mb-6 text-6xl shadow-inner">{modal.data.f}</div>
+                  <h3 className="text-3xl font-black text-blue-900 mb-4">抵達 {modal.data.n}</h3>
+                  <div className="bg-slate-50 p-6 rounded-[2rem] mb-8 border border-slate-100 text-left">
+                    <p className="text-sm font-black text-blue-400 mb-2 uppercase tracking-widest flex items-center gap-1"><BookOpen size={14}/> 宣教百科</p>
+                    <p className="text-slate-600 leading-relaxed font-bold">{modal.data.fact}</p>
+                  </div>
+                  <button onClick={() => setModal({ ...modal, step: 'challenge' })} className="w-full bg-blue-600 text-white font-black py-5 rounded-2xl shadow-xl flex items-center justify-center gap-2">接受挑戰 <Gamepad2 size={20}/></button>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between items-center mb-6"><p className="text-xs font-black text-blue-300 uppercase tracking-widest">宣教挑戰</p></div>
+                  {missionFeedback ? (
+                    <div className={`p-6 rounded-[2rem] font-black text-center animate-in slide-in-from-bottom-2 whitespace-pre-line ${missionFeedback.ok ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{missionFeedback.text}</div>
+                  ) : modal.gameType === 'ttt' ? <RetryWrapper GameComponent={TicTacToe} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'mem' ? <RetryWrapper GameComponent={MemoryMatch} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'dodge' ? <RetryWrapper GameComponent={DodgeGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'biblesort' ? <RetryWrapper GameComponent={BibleSortGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'reaction' ? <RetryWrapper GameComponent={ReactionGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'maze' ? <RetryWrapper GameComponent={MazeGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'scratch' ? <ScratchCardGame onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'spotdiff' ? <RetryWrapper GameComponent={SpotDiffGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'roulette' ? <RetryWrapper GameComponent={RouletteGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'fastquiz' ? <RetryWrapper GameComponent={FastQuizGame} onComplete={handleMissionComplete} /> 
+                  : modal.gameType === 'typing' ? <RetryWrapper GameComponent={TypingGame} onComplete={handleMissionComplete} />
+                  : modal.gameType === 'drawing' ? <RetryWrapper GameComponent={DrawingCardGame} onComplete={handleMissionComplete} />
+                  : modal.gameType === 'balloonpop' ? <RetryWrapper GameComponent={BalloonPopGame} onComplete={handleMissionComplete} />
+                  : modal.gameType === 'racing' ? <RetryWrapper GameComponent={MissionRacingGame} onComplete={handleMissionComplete} />
+                  : <QuizGame data={modal.data} onComplete={handleMissionComplete} />
+                  }
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- 輔助頁面 ---
+const LoginPage = ({ errorMsg }) => {
+  const [isReg, setIsReg] = useState(false), [email, setEmail] = useState(''), [pw, setPw] = useState(''), [realName, setRealName] = useState(''), [nickname, setNickname] = useState(''), [err, setErr] = useState(errorMsg);
+  const handleAuth = async (e) => {
+    e.preventDefault(); setErr('');
+    try {
+      if (isReg) {
+        if (!realName || !nickname) return setErr("請填寫姓名與暱稱");
+        const uc = await createUserWithEmailAndPassword(auth, email, pw);
+        const init = { uid: uc.user.uid, realName, nickname, coins: 200, exp: 0, level: 1, position: 0, rollsToday: 0, totalHearts: 0, visitedCountries: [], collectedVerses: [], lastRollDate: new Date().toLocaleDateString(), lastLoginDate: new Date().toLocaleDateString(), avatar: getAnimalAvatar(uc.user.uid), role: '見習宣教士', gameCounts: {} };
+        await setDoc(doc(db, 'artifacts', appId, 'users', uc.user.uid, 'profile', 'main'), init);
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', uc.user.uid), init);
+      } else { await signInWithEmailAndPassword(auth, email, pw); }
+    } catch (e) { setErr("登入失敗，請確認資料格式。"); }
+  };
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-900 to-indigo-900 flex flex-col items-center justify-center p-6 text-white text-center">
+      <div className="w-full max-w-md bg-white rounded-[3.5rem] p-10 shadow-2xl text-slate-800">
+        <div className="mb-8">
+          <Globe size={48} className="text-blue-900 mx-auto mb-6 animate-pulse" />
+          <h1 className="text-2xl font-black text-blue-900 leading-tight">
+            PJBC Mission Journey<br/>
+            <span className="text-xl text-blue-600 font-black mt-2 block">擁抱宣教大富翁</span>
+          </h1>
+        </div>
+        {err && <div className="bg-red-50 text-red-500 p-4 rounded-2xl mb-6 text-xs font-black">{err}</div>}
+        <form onSubmit={handleAuth} className="space-y-3">
+          {isReg && (<><input required type="text" placeholder="真實本名" value={realName} onChange={e=>setRealName(e.target.value)} className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold" /><input required type="text" placeholder="暱稱" value={nickname} onChange={e=>setNickname(e.target.value)} className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold" /></>)}
+          <input required type="email" placeholder="電子郵件" value={email} onChange={e=>setEmail(e.target.value)} className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold" /><input required type="password" placeholder="密碼" value={pw} onChange={e=>setPw(e.target.value)} className="w-full px-6 py-4 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold" />
+          <button className={`w-full font-black py-5 rounded-2xl shadow-2xl transition-all active:scale-95 ${isReg ? 'bg-emerald-500' : 'bg-blue-600'} text-white text-lg`}>{isReg ? '開啟護照' : '進入工場'}</button>
+        </form>
+        <button onClick={() => signInAnonymously(auth)} className="w-full bg-slate-50 text-blue-600 border border-blue-100 font-black py-4 rounded-2xl mt-8 active:scale-95">訪客體驗模式</button>
+        <button onClick={()=>setIsReg(!isReg)} className="w-full text-center text-sm font-black text-slate-400 hover:text-blue-600 mt-4 transition-colors">{isReg ? '返回登入' : '註冊新角色'}</button>
+      </div>
+    </div>
+  );
+};
+
+const LeaderboardView = ({ players, currentUid }) => (
+  <div className="animate-in fade-in slide-in-from-bottom-12"><div className="text-center mb-12"><Trophy size={48} className="text-yellow-400 mx-auto mb-4" /><h2 className="text-4xl font-black text-blue-900 tracking-tight">全球福音榜</h2></div>
+    <div className="bg-white rounded-[3.5rem] shadow-2xl border border-blue-50 overflow-hidden p-4">
+      {players.map((p, idx) => (
+        <div key={p.uid} className={`flex items-center justify-between p-6 rounded-[2.5rem] mb-2 transition-all ${p.uid === currentUid ? 'bg-blue-600 text-white' : 'hover:bg-slate-50 border-b border-slate-50 last:border-0'}`}>
+          <div className="flex items-center gap-5"><span className="w-10 h-10 rounded-full flex items-center justify-center font-black text-lg">{idx + 1}</span><img src={getAnimalAvatar(p.uid)} className="w-14 h-14 rounded-2xl bg-white border border-slate-100 shadow-sm" /><div><h4 className="font-black text-lg">{p.realName}</h4><p className="text-[10px] font-black uppercase mt-1">Lv.{p.level} 宣教士</p></div></div>
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-2 font-black text-xl"><Coins size={20} className="text-yellow-400" /><span>{Number(p.coins)}</span></div>
+            {(p.totalHearts > 0) && <div className="flex items-center gap-1 text-xs text-red-300 font-bold"><Heart size={12} fill="currentColor"/> {p.totalHearts}</div>}
+          </div>
+        </div>))}
+    </div></div>
+);
+
+const ProfileView = ({ playerData, getLevelName }) => (
+  <div className="animate-in fade-in slide-in-from-bottom-12 max-w-lg mx-auto bg-white rounded-[4rem] shadow-2xl overflow-hidden border border-blue-50 text-center pb-8">
+    <div className="bg-gradient-to-br from-blue-700 to-indigo-800 h-48 relative shadow-inner"><img src={getAnimalAvatar(playerData.uid)} className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-36 h-36 rounded-[3rem] bg-white p-2 border-8 border-white shadow-2xl" /></div>
+    <div className="pt-24 pb-4 px-12"><h2 className="text-4xl font-black text-slate-800">{playerData.realName}</h2><p className="text-blue-600 font-black text-lg mb-8 opacity-80 uppercase">{playerData.nickname}</p>
+      <div className="grid grid-cols-3 gap-4 mb-8"><StatCard label="Lv" val={playerData.level} color="text-blue-600" /><StatCard label="PJBC" val={Number(playerData.coins)} color="text-yellow-500" /></div>
+      <div className="text-left font-black border-t border-slate-50 pt-8">
+        
+        <p className="text-slate-400 mb-3 flex items-center gap-2"><MapIcon size={18}/> 宣教足跡 ({playerData.visitedCountries?.length || 0}/100)</p>
+        <div className="flex flex-wrap gap-2 mt-2 max-h-48 overflow-y-auto no-scrollbar pb-4">
+          {(playerData.visitedCountries || []).map((idx) => {
+            const c = COUNTRIES_DB[idx];
+            return c ? (
+              <div key={idx} className="bg-slate-50 px-4 py-2 rounded-2xl text-sm font-bold flex items-center gap-2 shadow-sm border border-slate-100 text-slate-700">
+                <span className="text-lg">{c.f}</span> <span>{c.n}</span>
+              </div>
+            ) : null;
+          })}
+          {(!playerData.visitedCountries || playerData.visitedCountries.length === 0) && <p className="text-sm font-normal text-slate-400 bg-slate-50 p-4 rounded-2xl w-full text-center">尚未收集任何國家，快去宣教吧！</p>}
+        </div>
+
+        <p className="text-slate-400 mb-3 flex items-center gap-2 mt-6"><BookOpen size={18}/> 祝福經文收藏館 ({playerData.collectedVerses?.length || 0})</p>
+        <div className="flex flex-col gap-2 mt-2 max-h-48 overflow-y-auto no-scrollbar pb-4">
+          {(playerData.collectedVerses || []).map((v, i) => (
+            <div key={i} className="bg-amber-50 p-4 rounded-2xl text-left shadow-sm border border-amber-100">
+              <p className="text-sm font-bold text-slate-800 mb-1 leading-relaxed">{v.v}</p>
+              <p className="text-xs font-black text-emerald-600">{v.m}</p>
+            </div>
+          ))}
+          {(!playerData.collectedVerses || playerData.collectedVerses.length === 0) && <p className="text-sm font-normal text-slate-400 bg-slate-50 p-4 rounded-2xl w-full text-center">尚未刮出任何經文，快去挑戰刮刮卡吧！</p>}
+        </div>
+
+      </div>
+    </div></div>
+);
+
+const StatCard = ({ label, val, color }) => (
+  <div className="bg-slate-50 p-6 rounded-[2.5rem] border border-slate-100 shadow-sm"><p className="text-[10px] font-black text-slate-400 mb-1 uppercase tracking-widest">{label}</p><p className={`text-2xl font-black ${color}`}>{val}</p></div>
+);
+
+const LoadingOverlay = ({ message }) => (<div className="fixed inset-0 bg-blue-900/98 flex flex-col items-center justify-center z-[200]"><div className="w-24 h-24 border-8 border-yellow-400 border-t-transparent rounded-full animate-spin shadow-2xl shadow-blue-500/20"></div><p className="mt-10 text-white font-black text-2xl animate-pulse tracking-[0.2em]">{message}</p></div>);
